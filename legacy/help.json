@@ -1,0 +1,37 @@
+{
+  "title": "Esspee",
+  "sections": [
+    {
+      "heading": "Current status",
+      "body": "Ko-Da-Ma is an original proof of concept guided by sanitized measurement spec KDM-POC-MEASURED-001. TIME timing, the MODE boundary, and stereo-return observations are measurement-backed; this is not a claim of exact device emulation."
+    },
+    {
+      "heading": "Sample rate",
+      "body": "The effect supports the Schwung host rate of 44.1 kHz and the canonical measurement rate of 48 kHz. Measured 48 kHz delays are converted through seconds and rounded to the nearest host frame. Other rates are rejected."
+    },
+    {
+      "heading": "Controls",
+      "body": "TIME is a 16-value string enum presenting the SP-404MKII's documented divisions from 1/32 through 1/1, each mapped to its corresponding measured delay plateau. Serialized state stores the displayed division string; numeric legacy TIME state is migrated. FEEDBACK controls tail length, SEND controls delayed level, L DAMP and H DAMP shape feedback tone, and MODE selects SINGLE or PAN."
+    },
+    {
+      "heading": "Effect selection",
+      "body": "Turn the jog wheel to select Ko-Da-Ma or Scatter, then press it to open that effect's controls. Selection refreshes the physical knobs with that effect's parameters. The top-level selector also retains Schwung's Swap module command."
+    },
+    {
+      "heading": "Scatter proof of concept",
+      "body": "Scatter exposes the documented TYPE 1-10, DEPTH 10-100, SCATTER OFF/ON, and SPEED SINGLE/DOUBLE values. TYPE replay order now follows source-step identities measured from an owned SP-404MKII. A dry-signal floor prevents an empty delayed source from muting live input immediately after enabling. Absolute tempo sync, reverse direction, gate lengths, pitch ratios, smoothing, and full DEPTH fitting remain provisional."
+    },
+    {
+      "heading": "Ha-Dou proof of concept",
+      "body": "Ha-Dou is a modulated delay effect producing wave-like textures. MOD DEPTH controls amplitude modulation depth of the wet path (LFO at 2.0 Hz with 90-degree L/R phase offset for stereo decorrelation; no time-varying delay detected via cross-correlation; AM depth measured at ~6.6% at max), TIME controls feedback/decay (smoothly mapped 0 to ~0.75 feedback gain via quadratic fit from sustain-tone peak gain), LEVEL sets wet output volume (measured 1.24x at max), LOW CUT and HIGH CUT shape the wet tone with one-pole (6 dB/octave) filters confirmed by hot-noise measurement, and PRE DELAY sets a pre-delay of 0-100 ms before the modulated path (documented range; cross-correlation measurement inconclusive due to dry-signal dominance). 60-frame base delay measurement-backed."
+    },
+    {
+      "heading": "Slicer",
+      "body": "Slicer is a clean-room, table-driven amplitude effect based only on approved sanitized specification SLICER-MEASURED-001. PATTERN is a 32-choice menu labeled 1 through 32; underlying raw values select those measured envelopes in exact four-value plateaus. New state stores the displayed label, while old numeric raw state is migrated. SPEED follows complete measured free-running or synchronized timing curves; DEPTH and SHUFFLE follow complete measured modulation-depth curves. MODE changes from LEGATO to SLASH and SYNC from OFF to ON at raw 64. External MIDI-clock scaling and MODE's exact transient law were not measured; SLASH uses an original bin-held transient approximation."
+    },
+    {
+      "heading": "Known limits",
+      "body": "Tempo/MIDI-clock behavior, exact feedback gain, hardware filter topology, wet scaling, control smoothing, parameter interactions, and PAN timing outside the measured TIME=0 case were not established. Full-map H/L DAMP RMS spectral deviations are 1.972/1.765 dB and worst mapped deviations are 6.226/3.191 dB; L DAMP raw 0-49 remains provisional because its waveform capture is unavailable."
+    }
+  ]
+}

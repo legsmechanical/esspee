@@ -1,0 +1,17 @@
+build/
+dist/
+*.o
+*.so
+*.tar.gz
+.DS_Store
+config.json
+secrets/
+
+# Research material — kept local, not published (see clean-room-release-audit skill)
+roland-fx-research/
+evidence/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key

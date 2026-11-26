@@ -1,0 +1,170 @@
+{
+  "id": "esspee",
+  "name": "Esspee",
+  "abbrev": "ESP",
+  "version": "0.4.0",
+  "description": "Clean-room multi-effect container with Ko-Da-Ma, Scatter, Ha-Dou, and Slicer effects.",
+  "author": "James Draper",
+  "license": "MIT",
+  "dsp": "esspee.so",
+  "api_version": 2,
+  "component_type": "audio_fx",
+  "capabilities": {
+    "audio_in": true,
+    "audio_out": true,
+    "chainable": true,
+    "requires_continuous_processing": true,
+    "component_type": "audio_fx",
+    "supported_sample_rates": [44100, 48000],
+    "sample_rate_source": "host_api",
+    "chain_params": [
+      {
+        "key": "effect",
+        "name": "Effect",
+        "type": "enum",
+        "default": 0,
+        "options": [
+          "Ko-Da-Ma", "Scatter", "Ha-Dou", "Slicer"
+        ]
+      },
+      {
+        "key": "time",
+        "name": "TIME",
+        "type": "enum",
+        "default": 0,
+        "options": [
+          "1/32", "1/16T", "1/32D", "1/16",
+          "1/8T", "1/16D", "1/8", "1/4T",
+          "1/8D", "1/4", "1/2T", "1/4D",
+          "1/2", "1/1T", "1/2D", "1/1"
+        ]
+      },
+      {
+        "key": "feedback",
+        "name": "FEEDBACK",
+        "type": "int",
+        "min": 0,
+        "max": 127,
+        "default": 0,
+        "step": 1
+      },
+      {
+        "key": "send",
+        "name": "SEND",
+        "type": "int",
+        "min": 0,
+        "max": 127,
+        "default": 127,
+        "step": 1
+      },
+      {
+        "key": "l_damp",
+        "name": "L DAMP",
+        "type": "int",
+        "min": 0,
+        "max": 127,
+        "default": 0,
+        "step": 1
+      },
+      {
+        "key": "h_damp",
+        "name": "H DAMP",
+        "type": "int",
+        "min": 0,
+        "max": 127,
+        "default": 127,
+        "step": 1
+      },
+      {
+        "key": "mode",
+        "name": "MODE",
+        "type": "enum",
+        "default": 0,
+        "options": [
+          "SINGLE", "PAN"
+        ]
+      },
+      {
+        "key": "scatter_type",
+        "name": "TYPE",
+        "type": "enum",
+        "default": 0,
+        "options": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
+      },
+      {
+        "key": "scatter_depth",
+        "name": "DEPTH",
+        "type": "enum",
+        "default": 0,
+        "options": ["10", "20", "30", "40", "50", "60", "70", "80", "90", "100"]
+      },
+      {
+        "key": "scatter_enabled",
+        "name": "SCATTER",
+        "type": "enum",
+        "default": 0,
+        "options": ["OFF", "ON"]
+      },
+      {
+        "key": "scatter_speed",
+        "name": "SPEED",
+        "type": "enum",
+        "default": 0,
+        "options": ["SINGLE", "DOUBLE"]
+      },
+      {
+        "key": "slicer_pattern",
+        "name": "PATTERN",
+        "type": "enum",
+        "default": 0,
+        "options": [
+          "1", "2", "3", "4", "5", "6", "7", "8",
+          "9", "10", "11", "12", "13", "14", "15", "16",
+          "17", "18", "19", "20", "21", "22", "23", "24",
+          "25", "26", "27", "28", "29", "30", "31", "32"
+        ]
+      },
+      {
+        "key": "slicer_speed",
+        "name": "SPEED",
+        "type": "int",
+        "min": 0,
+        "max": 127,
+        "default": 64,
+        "step": 1
+      },
+      {
+        "key": "slicer_depth",
+        "name": "DEPTH",
+        "type": "int",
+        "min": 0,
+        "max": 127,
+        "default": 127,
+        "step": 1
+      },
+      {
+        "key": "slicer_shuffle",
+        "name": "SHUFFLE",
+        "type": "int",
+        "min": 0,
+        "max": 127,
+        "default": 0,
+        "step": 1
+      },
+      {
+        "key": "slicer_mode",
+        "name": "MODE",
+        "type": "enum",
+        "default": 0,
+        "options": ["LEGATO", "SLASH"]
+      },
+      {
+        "key": "slicer_sync",
+        "name": "SYNC",
+        "type": "enum",
+        "default": 0,
+        "options": ["OFF", "ON"]
+      }
+    ]
+  }
+}

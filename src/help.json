@@ -1,0 +1,17 @@
+{
+  "title": "Esspee",
+  "sections": [
+    {
+      "heading": "Select an effect",
+      "body": "Turn the jog wheel to browse 48 models and press it to open the selected model's controls. Controls use the dm-404 model's integer scale. Switches accept OFF or ON."
+    },
+    {
+      "heading": "Live switches",
+      "body": "Let audio play before enabling DJFX Looper, DJFX Delay, or Back Spin so the model has audio to replay. Toggle the loop or spin switch off to re-arm it."
+    },
+    {
+      "heading": "Model and tempo",
+      "body": "This prototype runs the dm-404 software models. Tempo comes from Schwung when available and starts at 120 BPM. The models approximate the hardware effects."
+    }
+  ]
+}
