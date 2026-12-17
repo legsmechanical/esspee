@@ -56,9 +56,8 @@ class Reverb : public Effect
         static const float damp[4] = {9000.f, 7000.f, 6000.f, 5000.f};
         const int          t       = p_[TYPE] & 3;
         const float        fb      = base[t] + N(TIME) * (0.98f - base[t]);
-        rm_.Set(Sr(), fb, damp[t] * (0.6f + N(DENSITY) * 0.6f), N(PRE_DELAY) * 200.f,
-                p_[LOW_CUT] ? ExpMap(N(LOW_CUT), 20.f, 800.f) : 20.f,
-                p_[HIGH_CUT] ? ExpMap(N(HIGH_CUT), 1000.f, 20000.f) : 16000.f);
+        rm_.Set(Sr(), fb, damp[t] * (0.6f + N(DENSITY) * 0.6f), Clamp(float(p_[PRE_DELAY]), 0.f, 100.f),
+                Pick(kLowCutHz, p_[LOW_CUT]), Has(HIGH_CUT) ? Pick(kHighDampHz, p_[HIGH_CUT]) : 16000.f);
     }
     void Process(float &l, float &r) override
     {
@@ -88,9 +87,8 @@ class HaDou : public Effect
     void Changed(int) override
     {
         using namespace fxp::fx37;
-        rm_.Set(Sr(), 0.7f + N(TIME) * 0.28f, 7000.f, N(PRE_DELAY) * 200.f,
-                p_[LOW_CUT] ? ExpMap(N(LOW_CUT), 20.f, 800.f) : 20.f,
-                p_[HIGH_CUT] ? ExpMap(N(HIGH_CUT), 1000.f, 20000.f) : 14000.f);
+        rm_.Set(Sr(), 0.7f + N(TIME) * 0.28f, 7000.f, Clamp(float(p_[PRE_DELAY]), 0.f, 100.f),
+                Pick(kLowCutHz, p_[LOW_CUT]), Has(HIGH_CUT) ? Pick(kHighDampHz, p_[HIGH_CUT]) : 14000.f);
     }
     void Process(float &l, float &r) override
     {
@@ -135,7 +133,7 @@ class SxReverb : public Effect
         rm_.Process(l, r, wl, wr);
         tlo_.Process(wl, wr);
         thi_.Process(wl, wr);
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 1.f;
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
         l = Mix(l, wl * lv * 1.5f, N(BALANCE)), r = Mix(r, wr * lv * 1.5f, N(BALANCE));
     }
 };

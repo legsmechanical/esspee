@@ -17,11 +17,18 @@ the device, and backs up earlier Esspee installs before replacing them.
 ## Play
 
 Turn the jog wheel to choose an effect and press it to open its controls.
-Each effect exposes the controls supported by the model on its integer scale.
-Tempo-aware effects follow Schwung tempo when available. Let audio play before
-engaging DJFX Looper, DJFX Delay, or Back Spin so there is audio to replay.
+Each effect shows the parameters the SP-404MKII manual's MFX List gives it,
+up to eight, CTRL 1-3 first, on the manual's scales and value names: 0-100,
+-100 to +100, feedback in percent, note lengths, and frequency lists. On a
+tempo-aware delay or modulation, SYNC is OFF or a note length: a note length
+locks TIME or RATE to Schwung's tempo, and OFF hands it to the TIME or RATE
+knob. Let audio play before engaging DJFX Looper, DJFX Delay, or Back Spin so
+there is audio to replay.
 
-Esspee v0.5.0 uses the `esspee` module ID. For a chain that references the
+Settings saved by v0.5 keep their effect and start its controls from their
+defaults, since the control layout changed in v0.6.
+
+Esspee uses the `esspee` module ID. For a chain that references the
 `esspee-dm404` preview ID, select Esspee and restore its settings. Presets from
 the v0.4 four-effect build use a different parameter layout. Keep that build
 if you need those presets to recall with the original engine.

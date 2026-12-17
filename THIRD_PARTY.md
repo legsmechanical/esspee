@@ -25,7 +25,11 @@ Esspee v0.5 and later use these public source dependencies:
 | [DaisySP](https://github.com/electro-smith/DaisySP/tree/2c72eaf9eac5fc0dca1919d65d606da907832618) | `2c72eaf9eac5fc0dca1919d65d606da907832618` | MIT |
 | [DaisySP-LGPL](https://github.com/electro-smith/DaisySP-LGPL/tree/c89d380c62620d6fee9105c5035e081c9b7ea843) | `c89d380c62620d6fee9105c5035e081c9b7ea843` | LGPL-2.1-only |
 
-The model code uses direct includes for the components built here. The vendored
+Esspee modifies its vendored dm-404 models (`src/models/vendor/dm404`) so the
+parameters it exposes follow the SP-404MKII manual: value lists, scales,
+switches the upstream models ignored, and output levels. A parameter that
+was never written keeps the model's own value; a written 0 means 0. The
+model code uses direct includes for the components built here. The vendored
 DaisySP noise generator uses defined unsigned wraparound, the pitch shifter
 initializes per-instance modulation state, and the DaisySP-LGPL compressor
 initializes the fields its setters read. The

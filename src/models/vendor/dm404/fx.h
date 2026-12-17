@@ -34,6 +34,29 @@ struct Context
 
 // Note lengths of the tempo-synced times (the firmware's list at
 // 0x80030cb0: 1/32, 1/16T, 1/32D, 1/16 ... 1/2D, 1/1), in beats.
+// The value lists the unit shows (MFX List), indexed by the parameter's raw
+// value. 22000 stands for FLAT / OFF.
+// H DAMP F, HIGH CUT: 630 Hz ... 12.5 kHz, FLAT.
+constexpr float kHighDampHz[15] = {630,  800,  1000, 1250, 1600, 2000,  2500, 3150,
+                                   4000, 5000, 6300, 8000, 10000, 12500, 22000};
+// L DAMP F: FLAT, 80 Hz ... 800 Hz.
+constexpr float kLowDampHz[12] = {10, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800};
+// LOW CUT: FLAT, 20 Hz ... 800 Hz.
+constexpr float kLowCutHz[18] = {10,  20,  25,  31,  40,  50,  63,  80,  100,
+                                 125, 160, 200, 250, 315, 400, 500, 630, 800};
+// Lo-fi CUTOFF and Equalizer MID FREQ: 200 Hz ... 8 kHz.
+constexpr float kMidHz[17] = {200,  250,  315,  400,  500,  630,  800,  1000, 1250,
+                              1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000};
+// Equalizer LOW FREQ: 20 ... 400 Hz; HIGH FREQ: 2 ... 16 kHz.
+constexpr float kEqLowHz[14]  = {20, 25, 31, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400};
+constexpr float kEqHighHz[10] = {2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000};
+
+template <int n>
+inline float Pick(const float (&table)[n], int i)
+{
+    return table[i < 0 ? 0 : i >= n ? n - 1 : i];
+}
+
 constexpr float kSyncBeats[16] = {0.125f, 1.f / 6.f, 0.1875f, 0.25f,
                                   1.f / 3.f, 0.375f, 0.5f, 2.f / 3.f,
                                   0.75f, 1.f, 4.f / 3.f, 1.5f,
@@ -251,6 +274,7 @@ class Effect
         if(i >= 0 && i < kMaxParams)
         {
             p_[i] = v;
+            set_ |= 1u << i;
             Changed(i);
         }
     }
@@ -259,6 +283,11 @@ class Effect
   protected:
     const Context *ctx_ = nullptr;
     int            p_[kMaxParams] = {};
+    uint32_t       set_ = 0;
+
+    // Parameter i was written. The firmware never sends some parameters, and
+    // a model falls back to its own value for those; a written 0 means 0.
+    bool Has(int i) const { return (set_ >> i) & 1u; }
 
     float Sr() const { return ctx_->sr; }
     // Parameter i as 0..1 of max.

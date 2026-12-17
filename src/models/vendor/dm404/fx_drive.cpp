@@ -107,7 +107,7 @@ class Drive : public Effect
         wl *= trim, wr *= trim;
         lo_.Process(wl, wr);
         hi_.Process(wl, wr);
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 0.8f;
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 0.8f;
         l = Mix(l, wl * lv, N(BALANCE)), r = Mix(r, wr * lv, N(BALANCE));
     }
 };
@@ -147,8 +147,8 @@ class WrmSaturator : public Effect
         }
         lo_.Process(x[0], x[1]);
         hi_.Process(x[0], x[1]);
-        const float lv  = p_[LEVEL] ? Level(LEVEL) : 1.f;
-        const float bal = p_[BALANCE] ? N(BALANCE) : 1.f;
+        const float lv  = Has(LEVEL) ? Level(LEVEL) : 1.f;
+        const float bal = Has(BALANCE) ? N(BALANCE) : 1.f;
         l = Mix(l, x[0] * lv, bal), r = Mix(r, x[1] * lv, bal);
     }
 };
@@ -157,30 +157,59 @@ class WrmSaturator : public Effect
 // band limit.
 class GtAmp : public Effect
 {
-    Biquad2 bass_, mid_, treb_, pres_, cab_lo_, cab_hi_;
+    Biquad2 bass_, mid_, treb_, bright_, cab_lo_, cab_hi_;
+
+    struct Voice
+    {
+        float gain;    // preamp gain at DRIVE 100
+        float floor;   // preamp gain at DRIVE 0
+        float bias;    // asymmetry of the clip
+        float mid_hz;  // where MIDDLE works
+        float scoop;   // fixed mid cut, dB
+        float bright;  // fixed presence lift, dB
+        float cab_lo;  // speaker low end, Hz
+        float cab_hi;  // speaker top, Hz
+        float trim;    // output make-up
+    };
+    // JC-120 clean and bright; Twin clean with a scooped middle; Boogie
+    // lead; Matchless chime; Marshall crunch; Soldano high gain.
+    static constexpr Voice kVoices[6] = {
+        {4.f, 1.f, 0.f, 800.f, 0.f, 3.f, 70.f, 6500.f, 0.45f},
+        {8.f, 1.2f, 0.05f, 500.f, -4.f, 2.f, 80.f, 5500.f, 0.35f},
+        {80.f, 6.f, 0.15f, 750.f, 0.f, 1.f, 100.f, 4800.f, 0.12f},
+        {25.f, 2.f, 0.1f, 1100.f, 1.f, 3.f, 90.f, 5200.f, 0.18f},
+        {45.f, 3.f, 0.1f, 650.f, 2.f, 1.f, 90.f, 4600.f, 0.14f},
+        {120.f, 10.f, 0.2f, 700.f, -2.f, 2.f, 100.f, 4400.f, 0.1f},
+    };
+    const Voice &V() const
+    {
+        const int t = p_[fxp::fx23::AMP_TYPE];
+        return kVoices[t < 0 ? 0 : t > 5 ? 5 : t];
+    }
 
   public:
     void Changed(int) override
     {
         using namespace fxp::fx23;
+        const Voice &v = V();
         bass_.Set(Biquad::LowShelf, Sr(), 120.f, 0.7f, (N(BASS) - 0.5f) * 20.f);
-        mid_.Set(Biquad::Peak, Sr(), 700.f, 0.8f, (N(MIDDLE) - 0.5f) * 20.f);
+        mid_.Set(Biquad::Peak, Sr(), v.mid_hz, 0.8f, (N(MIDDLE) - 0.5f) * 20.f + v.scoop);
         treb_.Set(Biquad::HighShelf, Sr(), 2500.f, 0.7f, (N(TREBLE) - 0.5f) * 20.f);
-        pres_.Set(Biquad::Peak, Sr(), 4500.f, 1.f, N(PRESENCE) * 8.f);
-        cab_lo_.Set(Biquad::HighPass, Sr(), 90.f, 0.7071f);
-        cab_hi_.Set(Biquad::LowPass, Sr(), 4800.f, 0.9f);
+        bright_.Set(Biquad::Peak, Sr(), 4000.f, 1.f, v.bright + N(PRESENCE) * 8.f);
+        cab_lo_.Set(Biquad::HighPass, Sr(), v.cab_lo, 0.7071f);
+        cab_hi_.Set(Biquad::LowPass, Sr(), v.cab_hi, 0.9f);
     }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx23;
-        const float g = 1.f + N(DRIVE) * 40.f;
-        float       wl = SoftClip(l * g), wr = SoftClip(r * g);
-        bass_.Process(wl, wr), mid_.Process(wl, wr), treb_.Process(wl, wr), pres_.Process(wl, wr);
+        const Voice &v = V();
+        const float  g = v.floor * std::pow(v.gain / v.floor, N(DRIVE));
+        const float  b = v.bias, off = SoftClip(b);
+        float        wl = SoftClip(l * g + b) - off, wr = SoftClip(r * g + b) - off;
+        bass_.Process(wl, wr), mid_.Process(wl, wr), treb_.Process(wl, wr), bright_.Process(wl, wr);
         cab_lo_.Process(wl, wr), cab_hi_.Process(wl, wr); // the speaker
-        const float lv = (p_[LEVEL] ? Level(LEVEL) : 0.8f) * (p_[MASTER] ? 0.3f + N(MASTER) : 1.f);
-        // The clipped preamp sits near full scale: bring it back to the
-        // level it came in at.
-        l = wl * lv * 0.15f, r = wr * lv * 0.15f;
+        const float lv = (Has(LEVEL) ? Level(LEVEL) : 0.8f) * (p_[MASTER] ? 0.3f + N(MASTER) : 1.f);
+        l = wl * lv * v.trim, r = wr * lv * v.trim;
     }
 };
 
@@ -225,8 +254,8 @@ class Comp : public Effect
         l = c_[0].Apply(l), r = c_[0].Apply(r);
         if(two_)
             lo_.Process(l, r), hi_.Process(l, r);
-        if(p_[LEVEL])
-            l *= Level(LEVEL) * 1.3f, r *= Level(LEVEL) * 1.3f;
+        if(Has(LEVEL))
+            l *= Level(LEVEL), r *= Level(LEVEL);
     }
 };
 
@@ -261,7 +290,7 @@ class Vinyl404 : public Effect
         bw_lo_.Process(wl, wr);
         bw_hi_.Process(wl, wr);
         surf_.Add(wl, wr, N(NOISE), N(NOISE) * 0.5f);
-        const float bal = p_[BALANCE] ? N(BALANCE) : 1.f;
+        const float bal = Has(BALANCE) ? N(BALANCE) : 1.f;
         l = Mix(l, wl, bal), r = Mix(r, wr, bal);
     }
 };
@@ -301,8 +330,8 @@ class Vinyl303 : public Effect
         wob_.Process(wl, wr, N(WOW_FLUT), Sr());
         bw_.Process(wl, wr);
         surf_.Add(wl, wr, N(NOISE), N(NOISE) * 0.3f);
-        const float lv  = p_[LEVEL] ? Level(LEVEL) : 1.f;
-        const float bal = p_[BALANCE] ? N(BALANCE) : 1.f;
+        const float lv  = Has(LEVEL) ? Level(LEVEL) : 1.f;
+        const float bal = Has(BALANCE) ? N(BALANCE) : 1.f;
         l = Mix(l, wl * lv, bal), r = Mix(r, wr * lv, bal);
     }
 };
@@ -329,14 +358,14 @@ class Cassette : public Effect
     void Changed(int) override
     {
         using namespace fxp::fx39;
-        age_.Set(Biquad::LowPass, Sr(), 16000.f - N(AGE, 60.f) * 12000.f, 0.7071f);
+        age_.Set(Biquad::LowPass, Sr(), 16000.f - N(AGE) * 12000.f, 0.7071f);
         SetTilt(lo_, hi_, Sr(), N(TONE));
     }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx39;
         float wl = l, wr = r;
-        wob_.Process(wl, wr, N(WOW_FLUT) + N(AGE, 60.f) * 0.3f, Sr());
+        wob_.Process(wl, wr, N(WOW_FLUT) + N(AGE) * 0.3f, Sr());
         const float d = 1.f + N(DRIVE) * 5.f;
         wl = SoftClip(wl * d) / d * 1.1f, wr = SoftClip(wr * d) / d * 1.1f;
         age_.Process(wl, wr);
@@ -348,7 +377,7 @@ class Cassette : public Effect
         const float g = drop_.Next();
         wl *= g, wr *= g;
         surf_.Add(wl, wr, 0.f, N(HISS) * 2.f);
-        const float bal = p_[BALANCE] ? N(BALANCE) : 1.f;
+        const float bal = Has(BALANCE) ? N(BALANCE) : 1.f;
         l = Mix(l, wl, bal), r = Mix(r, wr, bal);
     }
 };

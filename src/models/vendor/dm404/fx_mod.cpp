@@ -45,8 +45,9 @@ class Phaser : public Effect
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx05;
-        const float bal = p_[BALANCE] ? N(BALANCE) : 0.5f;
-        l = Mix(l, ph_[0].Process(l), bal), r = Mix(r, ph_[1].Process(r), bal);
+        const float bal = Has(BALANCE) ? N(BALANCE) : 0.5f;
+        const float trim = 1.f / (1.f + 1.5f * N(RESONANCE));
+        l = Mix(l, ph_[0].Process(l) * trim, bal), r = Mix(r, ph_[1].Process(r) * trim, bal);
     }
 };
 
@@ -81,7 +82,7 @@ class Flanger : public Effect
         float wl = l, wr = r;
         lowcut_.Process(wl, wr);
         wl = fl_[0].Process(wl), wr = fl_[1].Process(wr);
-        const float bal = p_[BALANCE] ? N(BALANCE) : 0.5f;
+        const float bal = Has(BALANCE) ? N(BALANCE) : 0.5f;
         l = Mix(l, wl, bal), r = Mix(r, wr, bal);
     }
 };
@@ -115,7 +116,7 @@ class Chorus : public Effect
         float wl = ch_.GetLeft() * 2.f, wr = ch_.GetRight() * 2.f;
         lo_.Process(wl, wr);
         hi_.Process(wl, wr);
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 1.f;
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
         l = Mix(l, wl * lv, N(BALANCE)), r = Mix(r, wr * lv, N(BALANCE));
     }
 };
@@ -158,7 +159,7 @@ class JunoChorus : public Effect
         float wl = d_[0].Read((3.5f + depth_ * m) * ms);
         float wr = d_[1].Read((3.5f - depth_ * m) * ms);
         bbd_.Process(wl, wr);
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 1.f;
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
         l = Mix(l, (l + wl) * 0.5f * lv * 1.4f, N(BALANCE));
         r = Mix(r, (r + wr) * 0.5f * lv * 1.4f, N(BALANCE));
     }
@@ -184,16 +185,21 @@ class TremoloPan : public Effect
         using namespace fxp::fx16;
         const uint8_t w[] = {Oscillator::WAVE_TRI, Oscillator::WAVE_SQUARE, Oscillator::WAVE_SIN,
                              Oscillator::WAVE_SAW, Oscillator::WAVE_RAMP};
-        lfo_.SetWaveform(w[p_[WAVE] % 5]);
+        // TRP (5) is a triangle clipped flat at its ends.
+        lfo_.SetWaveform(w[p_[WAVE] == 5 ? 0 : p_[WAVE] % 5]);
         const float bars = 1.f - N(RATE) * 0.99f;
-        lfo_.SetFreq(1.f / (bars * 4.f * ctx_->Beat())); // RATE shows in bars
+        lfo_.SetFreq(!Has(SYNC) || p_[SYNC] ? 1.f / (bars * 4.f * ctx_->Beat()) // RATE shows in bars
+                                            : ExpMap(N(RATE), 0.05f, 20.f));
         lo_.Set(Biquad::LowShelf, Sr(), 250.f, 0.7f, EqDb(EQ_LOW));
         hi_.Set(Biquad::HighShelf, Sr(), 4000.f, 0.7f, EqDb(EQ_HIGH));
     }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx16;
-        const float m = lfo_.Process() * N(DEPTH); // -depth..depth
+        float       w = lfo_.Process();
+        if(p_[WAVE] == 5)
+            w = Clamp(w * 2.f, -1.f, 1.f);
+        const float m = w * N(DEPTH); // -depth..depth
         if(p_[TYPE] == 0)
         {
             const float g = 1.f - (m * 0.5f + N(DEPTH) * 0.5f);
@@ -206,7 +212,7 @@ class TremoloPan : public Effect
         }
         lo_.Process(l, r);
         hi_.Process(l, r);
-        if(p_[LEVEL])
+        if(Has(LEVEL))
             l *= Level(LEVEL), r *= Level(LEVEL);
     }
 };
@@ -244,7 +250,7 @@ class RingMod : public Effect
         float       wl = l * c, wr = r * c;
         lo_.Process(wl, wr);
         hi_.Process(wl, wr);
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 1.f;
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
         l = Mix(l, wl * lv, N(BALANCE)), r = Mix(r, wr * lv, N(BALANCE));
     }
 };
@@ -267,22 +273,32 @@ class Slicer : public Effect
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx26;
-        const float step_s = Note22(N(SPEED)) * ctx_->Beat();
+        // SYNC on: each step is one of the 22 note lengths; off: SPEED sets
+        // the time the 16-step pattern takes, 8 s down to 0.25 s.
+        const float step_s = !Has(SYNC) || p_[SYNC] ? Note22(N(SPEED)) * ctx_->Beat()
+                                                    : ExpMap(1.f - N(SPEED), 0.25f, 8.f) / 16.f;
         pos_ += 1.0 / (step_s * Sr());
         if(pos_ >= 16.0)
             pos_ -= 16.0;
-        const int   step = int(pos_);
-        const float frac = float(pos_ - step);
+        // SHUFFLE delays the even-numbered steps (2, 4, ...) by up to half a step.
+        const double pair  = std::floor(pos_ / 2.0) * 2.0;
+        const double split = 1.0 + 0.5 * N(SHUFFLE);
+        const double into  = pos_ - pair;
+        const bool   late  = into >= split;
+        const int    step  = int(pair) + (late ? 1 : 0);
+        const float  frac  = float(late ? (into - split) / (2.0 - split) : into / split);
         // Patterns: bit masks generated from the pattern number, always
         // opening on the first step.
         const uint32_t pat  = Pattern(p_[PATTERN] & 31);
         const bool     open = (pat >> step) & 1;
-        const float    duty = 0.55f + N(SHUFFLE) * 0.3f * (step & 1);
-        const float    tgt  = open && frac < duty ? 1.f : 1.f - N(DEPTH);
+        // MODE LEGATO holds the level across open steps; SLASH drops it to
+        // the floor at the end of every step.
+        const bool     gap  = p_[MODE] && frac >= 0.85f;
+        const float    tgt  = open && !gap ? 1.f : 1.f - N(DEPTH);
         g_.Set(tgt);
         const float g = g_.Next();
         l *= g, r *= g;
-        if(p_[LEVEL])
+        if(Has(LEVEL))
             l *= Level(LEVEL), r *= Level(LEVEL);
     }
 
@@ -316,14 +332,16 @@ class ToGuRo : public Effect
     void Changed(int) override
     {
         using namespace fxp::fx38;
-        lfo_.SetFreq(p_[SYNC] ? 1.f / (Note22(N(RATE)) * ctx_->Beat()) : ExpMap(N(RATE), 0.1f, 12.f));
+        static const float kBeats[9] = {8.f, 4.f, 2.f, 1.f, 0.5f, 0.25f, 0.125f, 0.0625f, 0.03125f};
+        lfo_.SetFreq(p_[SYNC] ? 1.f / (kBeats[int(N(RATE) * 8.f + 0.5f)] * ctx_->Beat())
+                              : ExpMap(N(RATE), 0.1f, 12.f));
     }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx38;
         const float m   = lfo_.Process();
-        const float fm  = p_[FLT_MOD] ? N(FLT_MOD) : 0.7f;
-        const float am  = p_[AMP_MOD] ? N(AMP_MOD) : 0.5f;
+        const float fm  = Has(FLT_MOD) ? N(FLT_MOD) : 0.7f;
+        const float am  = Has(AMP_MOD) ? N(AMP_MOD) : 0.5f;
         const float fc  = ExpMap(Clamp(0.55f + m * 0.45f * N(DEPTH) * fm, 0.f, 1.f), 120.f, 12000.f);
         float       x[2] = {l, r};
         for(int k = 0; k < 2; k++)
@@ -345,12 +363,14 @@ class Stopper : public Effect
     double  read_ = 0.0, speed_ = 1.0;
     size_t  t_    = 0;
     Svf     f_[2];
+    Declick dc_;
 
   public:
     void Init(const Context &c) override
     {
         Effect::Init(c);
         f_[0].Init(c.sr), f_[1].Init(c.sr);
+        dc_.Init(c.sr, 5.f);
     }
     void Engage() override { t_ = 0, read_ = 0.0, speed_ = 1.0; }
     void Process(float &l, float &r) override
@@ -358,6 +378,10 @@ class Stopper : public Effect
         using namespace fxp::fx24;
         static const float kRate[9] = {16.f, 8.f, 4.f, 2.f, 1.f, 0.5f, 0.25f, 0.125f, 0.0625f};
         const float        len      = kRate[p_[RATE] % 9] * ctx_->Beat() * Sr();
+        // Every RATE period the record is let go and slows down again, as
+        // Downer and To-Gu-Ro repeat theirs.
+        if(float(t_) >= len)
+            t_ = 0, read_ = 0.0, speed_ = 1.0, dc_.Jump();
         const float        prog     = Clamp(float(t_++) / len, 0.f, 1.f);
         const float        target   = 1.f - prog * (0.2f + 0.8f * N(DEPTH));
         speed_ += (target - speed_) * 0.001;
@@ -367,14 +391,21 @@ class Stopper : public Effect
             read_ = d_[0].Size() - 16;
         d_[0].Write(l), d_[1].Write(r);
         float       x[2] = {d_[0].Read(float(read_) + 1.f), d_[1].Read(float(read_) + 1.f)};
-        const float fc   = ExpMap(float(speed_), 200.f, 18000.f);
+        // FLT MOD: how far the cutoff follows the speed down; AMP MOD: how
+        // far the level does. The last of the stop fades out either way.
+        const float slow = 1.f - float(speed_);
+        const float fm   = Has(FLT_MOD) ? N(FLT_MOD) : 1.f;
+        const float am   = Has(AMP_MOD) ? N(AMP_MOD) : 0.f;
+        const float fc   = ExpMap(1.f - fm * slow, 200.f, 18000.f);
+        const float g    = (1.f - am * slow) * float(speed_ > 0.02 ? 1.0 : speed_ * 50.0);
         for(int k = 0; k < 2; k++)
         {
             f_[k].SetFreq(fc), f_[k].SetRes(N(RESONANCE) * 0.8f);
             f_[k].Process(x[k]);
-            x[k] = f_[k].Low() * float(speed_ > 0.02 ? 1.0 : speed_ * 50.0);
+            x[k] = f_[k].Low() * g;
         }
         l = x[0], r = x[1];
+        dc_.Process(l, r);
     }
 };
 
@@ -402,7 +433,7 @@ class Downer : public Effect
         if(pos_ >= 1.0)
             pos_ -= 1.0;
         const float fall = float(pos_) * N(DEPTH);
-        const float semi = -fall * (p_[PITCH] ? 12.f + N(PITCH, 24.f) * 12.f : 24.f);
+        const float semi = p_[PITCH] ? 0.f : -fall * 24.f;
         float       x[2] = {l, r};
         for(int k = 0; k < 2; k++)
         {

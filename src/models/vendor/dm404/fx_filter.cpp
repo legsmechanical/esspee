@@ -33,8 +33,8 @@ class FilterDrive : public Effect
         res_.Set(N(RESONANCE) * 0.95f);
         drive_.Set(N(DRIVE));
         if(i < 0 || i == LOW_FREQ || i == LOW_GAIN)
-            low_.Set(Biquad::LowShelf, Sr(), ExpMap(N(LOW_FREQ), 40.f, 400.f), 0.7f,
-                     (N(LOW_GAIN) - 0.f) * 12.f);
+            low_.Set(Biquad::LowShelf, Sr(), ExpMap(N(LOW_FREQ), 20.f, 16000.f), 0.7f,
+                     Has(LOW_GAIN) ? float(p_[LOW_GAIN] - 24) : 0.f);
         if(i < 0)
             cut_.Reset(ExpMap(N(CUTOFF), 20.f, 16000.f)), res_.Reset(N(RESONANCE) * 0.95f);
     }
@@ -52,7 +52,7 @@ class FilterDrive : public Effect
             x[k] = p_[FLT_TYPE] == 0 ? f_[k].High() : f_[k].Low();
         }
         low_.Process(x[0], x[1]);
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 1.f;
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
         l = x[0] * lv, r = x[1] * lv;
     }
 };
@@ -127,13 +127,12 @@ class SuperFilter : public Effect
         const int wave[] = {Oscillator::WAVE_TRI, Oscillator::WAVE_SQUARE, Oscillator::WAVE_SIN,
                             Oscillator::WAVE_SAW, Oscillator::WAVE_RAMP};
         lfo_.SetWaveform(uint8_t(wave[p_[MOD_WAVE] % 5]));
-        const float bars = 4.f - N(RATE) * 3.99f;
-        lfo_.SetFreq(p_[SYNC] ? 1.f / (bars * 4.f * ctx_->Beat()) : ExpMap(N(RATE), 0.05f, 20.f));
+        lfo_.SetFreq(p_[SYNC] ? 1.f / (Note22(N(RATE)) * ctx_->Beat()) : ExpMap(N(RATE), 0.05f, 20.f));
     }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx34;
-        const float m   = p_[MOD_SW] ? lfo_.Process() * N(DEPTH) * 0.5f : 0.f;
+        const float m   = !Has(MOD_SW) || p_[MOD_SW] ? lfo_.Process() * N(DEPTH) * 0.5f : 0.f;
         const float c   = ExpMap(Clamp(cut_.Next() + m, 0.f, 1.f), 20.f, 18000.f);
         const float q   = res_.Next() * 0.95f;
         const int   pol = p_[FLT_SLOPE] ? 2 : 1;
@@ -147,7 +146,7 @@ class SuperFilter : public Effect
                        : p_[FLT_TYPE] == 1 ? f_[k][s].Band()
                                            : f_[k][s].High();
             }
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 1.f;
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
         l = x[0] * lv, r = x[1] * lv;
     }
 };
@@ -161,12 +160,12 @@ class Equalizer : public Effect
     void Changed(int) override
     {
         using namespace fxp::fx19;
-        b_[0].Set(Biquad::LowShelf, Sr(), ExpMap(N(LOW_FREQ, 255), 20.f, 400.f), 0.7f, EqDb(LOW_GAIN));
-        b_[1].Set(Biquad::Peak, Sr(), ExpMap(N(MID_FREQ), 200.f, 8000.f),
+        b_[0].Set(Biquad::LowShelf, Sr(), Pick(kEqLowHz, p_[LOW_FREQ]), 0.7f, EqDb(LOW_GAIN));
+        b_[1].Set(Biquad::Peak, Sr(), Pick(kMidHz, p_[MID_FREQ]),
                   0.5f + N(MID_Q, 255) * 8.f, EqDb(MID_GAIN));
         b_[2].Set(Biquad::Peak, Sr(), ExpMap(N(MID2_FREQ), 200.f, 8000.f),
                   0.5f + N(MID2_Q, 255) * 8.f, EqDb(MID2_GAIN));
-        b_[3].Set(Biquad::HighShelf, Sr(), ExpMap(N(HIGH_FREQ), 2000.f, 16000.f), 0.7f,
+        b_[3].Set(Biquad::HighShelf, Sr(), Pick(kEqHighHz, p_[HIGH_FREQ]), 0.7f,
                   EqDb(HIGH_GAIN));
     }
     void Process(float &l, float &r) override
@@ -175,8 +174,8 @@ class Equalizer : public Effect
         const float dl = l, dr = r;
         for(auto &b : b_)
             b.Process(l, r);
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 1.f;
-        const float bl = p_[BALANCE] ? N(BALANCE) : 1.f;
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
+        const float bl = Has(BALANCE) ? N(BALANCE) : 1.f;
         l = Mix(dl, l * lv, bl), r = Mix(dr, r * lv, bl);
     }
 };
@@ -201,13 +200,13 @@ class Wah : public Effect
     {
         using namespace fxp::fx17;
         const float bars = 1.f - N(RATE) * 0.99f;
-        lfo_.SetFreq(1.f / (bars * 4.f * ctx_->Beat()));
+        lfo_.SetFreq(!Has(SYNC) || p_[SYNC] ? 1.f / (bars * 4.f * ctx_->Beat()) : ExpMap(N(RATE), 0.05f, 10.f));
         man_.Set(N(MANUAL));
     }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx17;
-        const float depth = p_[DEPTH] ? N(DEPTH) : 0.6f;
+        const float depth = Has(DEPTH) ? N(DEPTH) : 0.6f;
         const float pos   = Clamp(man_.Next() + lfo_.Process() * depth * 0.5f, 0.f, 1.f);
         const float fc    = ExpMap(pos, 250.f, 3500.f);
         float       x[2]  = {l, r};
@@ -217,10 +216,10 @@ class Wah : public Effect
             f_[k].SetFreq(fc), f_[k].SetRes(res);
             f_[k].Process(x[k]);
             // The band output grows with the resonance: keep the level.
-            x[k] = p_[FLT_TYPE] ? f_[k].Low() : f_[k].Band() * (1.2f - res);
+            x[k] = p_[FLT_TYPE] ? f_[k].Band() * (1.2f - res) : f_[k].Low();
         }
-        const float bal = p_[BALANCE] ? N(BALANCE) : 1.f;
-        const float lv  = p_[LEVEL] ? Level(LEVEL) : 1.f;
+        const float bal = Has(BALANCE) ? N(BALANCE) : 1.f;
+        const float lv  = Has(LEVEL) ? Level(LEVEL) : 1.f;
         l = Mix(l, x[0] * lv, bal), r = Mix(r, x[1] * lv, bal);
     }
 };
@@ -270,7 +269,7 @@ class Lofi : public Effect
     {
         using namespace fxp::fx20;
         pre_.Set(Biquad::LowPass, Sr(), 18000.f / (1.f + p_[PRE_FILT] * 0.9f), 0.7071f);
-        post_.Set(Biquad::LowPass, Sr(), 16000.f / (1.f + p_[POST_FILT] * 0.9f), 0.7071f);
+        post_.Set(Biquad::LowPass, Sr(), Has(CUTOFF) ? Pick(kMidHz, p_[CUTOFF]) : 16000.f, 0.7071f);
         const float t = (N(TONE) - 0.5f) * 2.f;
         tilt_lo_.Set(Biquad::LowShelf, Sr(), 300.f, 0.7f, -t * 9.f);
         tilt_hi_.Set(Biquad::HighShelf, Sr(), 3000.f, 0.7f, t * 9.f);
@@ -295,8 +294,8 @@ class Lofi : public Effect
         post_.Process(wl, wr);
         tilt_lo_.Process(wl, wr);
         tilt_hi_.Process(wl, wr);
-        const float lv  = p_[LEVEL] ? Level(LEVEL) : 1.f;
-        const float bal = p_[BALANCE] ? N(BALANCE) : 1.f;
+        const float lv  = Has(LEVEL) ? Level(LEVEL) : 1.f;
+        const float bal = Has(BALANCE) ? N(BALANCE) : 1.f;
         l = Mix(l, wl * lv, bal), r = Mix(r, wr * lv, bal);
     }
 };
@@ -321,13 +320,14 @@ class Sbf : public Effect
         const float spacing = ExpMap(iv_.Next(), 60.f, 2000.f); // Hz between notches
         const float dly     = Sr() / spacing;
         const float w       = N(WIDTH) * 0.95f;
+        const float gain    = !Has(GAIN) ? 1.f : p_[GAIN] ? DbToGain(-52.3f + N(GAIN) * 62.3f) : 0.f;
         float      *x[2]    = {&l, &r};
         for(int k = 0; k < 2; k++)
         {
             const float in  = *x[k];
             const float out = in - w * d_[k].Read(dly * (k ? 1.01f : 1.f));
             d_[k].Write(in);
-            *x[k] = Mix(in, out, N(BALANCE));
+            *x[k] = Mix(in, out * gain, N(BALANCE));
         }
     }
 };

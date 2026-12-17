@@ -24,3 +24,9 @@ For Esspee v0.5.0, Codex adapted the public MIT-licensed dm-404 effects for
 Schwung, implemented the host adapter and package, ran automated tests, and
 prepared the release. See THIRD_PARTY.md for upstream revisions and licenses.
 The dm-404 models are software approximations of the original hardware.
+
+For Esspee v0.6.0, Anthropic's Claude compared the controls and models with
+the parameter lists in Roland's public SP-404MKII reference manual (MFX List),
+exposed the manual's parameters, extended the vendored dm-404 models where
+they ignored or mis-scaled one, and ran automated and on-device tests. No
+firmware, binary or decompiled code was used.

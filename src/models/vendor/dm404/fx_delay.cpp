@@ -17,11 +17,6 @@ float DampHz(int i)
     return f[i < 0 ? 0 : i > 17 ? 17 : i];
 }
 
-// Low damp / low cut: 0 = flat, then 20 Hz up.
-float LowDampHz(int i)
-{
-    return i <= 0 ? 10.f : ExpMap(i / 17.f, 20.f, 800.f);
-}
 
 // TIME 0-255 in milliseconds: 10-800 ms on a square law (the firmware shows
 // 10 / 211 / 800 at 0 / 132 / 255).
@@ -84,7 +79,7 @@ class TimeCtrlDly : public Effect
         if(i < 0)
             e_.time.Reset(t);
         e_.fb = N(FEEDBACK) * 0.99f;
-        e_.SetDamp(Sr(), DampHz(p_[H_DAMP_F]), LowDampHz(p_[L_DAMP_F]));
+        e_.SetDamp(Sr(), Pick(kHighDampHz, p_[H_DAMP_F]), Pick(kLowDampHz, p_[L_DAMP_F]));
     }
     void Process(float &l, float &r) override
     {
@@ -175,7 +170,8 @@ class SyncDelay : public Effect
         if(i < 0)
             e_.time.Reset(t);
         e_.fb = N(FEEDBACK) * 0.99f;
-        e_.SetDamp(Sr(), DampHz(p_[H_DAMP_F] ? p_[H_DAMP_F] : 17), LowDampHz(p_[L_DAMP_F]));
+        e_.SetDamp(Sr(), Has(H_DAMP_F) ? Pick(kHighDampHz, p_[H_DAMP_F]) : 22000.f,
+                   Pick(kLowDampHz, p_[L_DAMP_F]));
     }
     void Process(float &l, float &r) override
     {
@@ -206,15 +202,19 @@ class KoDaMa : public Effect
         if(i < 0)
             e_.time.Reset(t);
         e_.fb = N(FEEDBACK) * 0.99f;
-        e_.SetDamp(Sr(), DampHz(p_[H_DAMP_F] ? p_[H_DAMP_F] : 17), LowDampHz(p_[L_DAMP_F]));
+        e_.SetDamp(Sr(), Has(H_DAMP_F) ? Pick(kHighDampHz, p_[H_DAMP_F]) : 22000.f,
+                   Pick(kLowDampHz, p_[L_DAMP_F]));
     }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx36;
         const float s = N(SEND);
         float       wl, wr;
-        e_.Process(l * s, r * s, wl, wr, 1.f, p_[MODE] != 0);
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 1.f;
+        if(p_[MODE])
+            e_.Process((l + r) * s, 0.f, wl, wr, 1.f, true);
+        else
+            e_.Process(l * s, r * s, wl, wr);
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
         l += wl * lv, r += wr * lv;
     }
 };
@@ -258,7 +258,7 @@ class SxDelay : public Effect
         e_.Process(l, r, wl, wr, 1.f + (N(PHASE) - 0.5f) * 0.5f, p_[FBK_ROUTE] != 0);
         lo_.Process(wl, wr);
         hi_.Process(wl, wr);
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 1.f;
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
         l = Mix(l, l + wl * lv, N(BALANCE)), r = Mix(r, r + wr * lv, N(BALANCE));
     }
 };
@@ -286,12 +286,15 @@ class ZanZou : public Effect
         const float tm = p_[M_D_SYNC] ? kSyncBeats[p_[M_D_TIME] & 15] * beat : t * 1.5f;
         const float pans[8] = {N(S_D_PAN1), N(S_D_PAN2), N(S_D_PAN3), N(S_D_PAN4),
                                N(M_D_PAN1), N(M_D_PAN2), N(M_D_PAN3), N(M_D_PAN4)};
+        const int   taps = 2 + Clamp(float(p_[MODE]), 0.f, 2.f);
         float       wl = 0.f, wr = 0.f;
         for(int k = 0; k < 8; k++)
         {
+            if((k & 3) >= taps)
+                continue;
             const float x   = d_.Read((k < 4 ? t : tm) * float((k & 3) + 1) * 0.25f + 1.f);
-            const float g   = (k < 4 ? Level(LEVEL) : (p_[M_D_LEVEL] ? Level(M_D_LEVEL) * 0.6f : 0.f)) * 0.45f;
-            const float pan = (pans[0] + pans[1] + pans[2] + pans[3] == 0.f) ? (k & 3) / 3.f : pans[k];
+            const float g   = (k < 4 ? Level(LEVEL) * 4.f / float(taps) : (Has(M_D_LEVEL) ? Level(M_D_LEVEL) * 0.6f : 0.f)) * 0.45f;
+            const float pan = (pans[0] + pans[1] + pans[2] + pans[3] == 0.f) ? (k & 3) / float(taps - 1) : pans[k];
             wl += x * g * std::sqrt(1.f - pan);
             wr += x * g * std::sqrt(pan);
         }
@@ -339,12 +342,12 @@ class CloudDelay : public Effect
         soft_.Process(wl, wr);
         if(p_[LOFI])
         {
-            ph_ += 1.f - N(LOFI) * 0.8f;
+            ph_ += 0.25f;
             if(ph_ >= 1.f)
                 ph_ -= 1.f, hold_[0] = wl, hold_[1] = wr;
             wl = hold_[0], wr = hold_[1];
         }
-        const float fb = p_[FEEDBACK] ? N(FEEDBACK) * 0.9f : 0.5f;
+        const float fb = Has(FEEDBACK) ? (N(FEEDBACK) - 0.5f) * 1.8f : 0.5f;
         d_[0].Write(l + wl * fb), d_[1].Write(r + wr * fb);
         l = Mix(l, wl * 1.8f, N(BALANCE)), r = Mix(r, wr * 1.8f, N(BALANCE));
     }
@@ -458,7 +461,7 @@ class DjfxLooper : public Effect
         {
             float wl, wr;
             g_.Read(wl, wr, speed_.Next());
-            const float lv = p_[LEVEL] ? Level(LEVEL) : 1.f;
+            const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
             l = wl * lv, r = wr * lv;
         }
         dc_.Process(l, r);
@@ -485,12 +488,14 @@ class DjfxDelay : public Effect
     void Changed(int i) override
     {
         using namespace fxp::fx48;
-        const float t = kSyncBeats[int(N(TIME) * 15.f + 0.5f)] * ctx_->Beat() * Sr();
+        const float t = !Has(SYNC) || p_[SYNC] ? kSyncBeats[int(N(TIME) * 15.f + 0.5f)] * ctx_->Beat() * Sr()
+                                               : TimeMs(N(TIME)) * 0.001f * Sr();
         e_.time.Set(t);
         if(i < 0)
             e_.time.Reset(t);
-        e_.fb = p_[FEEDBACK] ? N(FEEDBACK) * 0.99f : 0.4f;
-        e_.SetDamp(Sr(), DampHz(p_[H_DAMP_F] ? p_[H_DAMP_F] : 17), LowDampHz(p_[L_DAMP_F]));
+        e_.fb = Has(FEEDBACK) ? N(FEEDBACK) * 0.99f : 0.4f;
+        e_.SetDamp(Sr(), Has(H_DAMP_F) ? Pick(kHighDampHz, p_[H_DAMP_F]) : 22000.f,
+                   Pick(kLowDampHz, p_[L_DAMP_F]));
         const float len = (0.230f - N(LENGTH) * 0.218f) * Sr();
         if(p_[LOOP_SW] && !g_.held)
             g_.Start(len);
@@ -516,7 +521,7 @@ class DjfxDelay : public Effect
         dc_.Process(l, r);
         float wl, wr;
         e_.Process(l, r, wl, wr);
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 0.7f;
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 0.7f;
         l += wl * lv, r += wr * lv;
     }
 };
@@ -592,7 +597,7 @@ class Scatter : public Effect
         d_[0].Write(l), d_[1].Write(r);
         if(!p_[SCATTER])
             return;
-        const double step = 0.25 * ctx_->Beat() * Sr(); // a 16th
+        const double step = (p_[SPEED] ? 0.125 : 0.25) * ctx_->Beat() * Sr(); // a 16th (DOUBLE: 32nd)
         pos_ += 1.0;
         if(pos_ >= step * 16.0)
             pos_ -= step * 16.0;
@@ -614,7 +619,7 @@ class Scatter : public Effect
         float        wr    = d_[1].Read(float(back) + 1.f);
         const float  edge  = float(std::fmin(in, step - in) / (0.003 * Sr()));
         const float  g     = Clamp(edge, 0.f, 1.f);
-        const float  bal   = p_[BALANCE] ? N(BALANCE) : 1.f;
+        const float  bal   = Has(BALANCE) ? N(BALANCE) : 1.f;
         l = Mix(l, wl * g + l * (1.f - g), bal), r = Mix(r, wr * g + r * (1.f - g), bal);
     }
 };

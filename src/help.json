@@ -3,7 +3,7 @@
   "sections": [
     {
       "heading": "Select an effect",
-      "body": "Turn the jog wheel to browse 48 models and press it to open the selected model's controls. Controls use the dm-404 model's integer scale. Switches accept OFF or ON."
+      "body": "Turn the jog wheel to browse 48 effects and press it to open the selected effect's controls. Each shows the SP-404MKII manual's parameters on its scales, CTRL 1-3 first. SYNC is OFF or a note length: a note length follows the tempo, OFF hands the time to the TIME or RATE knob."
     },
     {
       "heading": "Live switches",
@@ -11,7 +11,7 @@
     },
     {
       "heading": "Model and tempo",
-      "body": "This prototype runs the dm-404 software models. Tempo comes from Schwung when available and starts at 120 BPM. The models approximate the hardware effects."
+      "body": "Esspee runs the dm-404 software models, extended in Esspee to cover the manual's parameters. Tempo comes from Schwung when available and starts at 120 BPM. The models approximate the hardware effects."
     }
   ]
 }

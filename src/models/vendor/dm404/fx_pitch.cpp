@@ -58,19 +58,53 @@ class Comb
 // raise the feedback.
 class Resonator : public Effect
 {
-    Comb    c_[2][4];
+    // CHORD: the notes each shape rings, in semitones from ROOT, up to the
+    // unit's six resonators. Root, Oct, UpDn, P5, then minor and major
+    // shapes from the third up to the eleventh.
+    struct Shape
+    {
+        int n;
+        int semi[6];
+    };
+    static constexpr Shape kShapes[16] = {
+        {1, {0}},
+        {2, {0, 12}},
+        {3, {-12, 0, 12}},
+        {2, {0, 7}},
+        {2, {0, 3}},
+        {3, {0, 3, 7}},
+        {4, {0, 3, 7, 10}},
+        {5, {0, 3, 7, 10, 12}},
+        {5, {0, 3, 7, 10, 14}},
+        {6, {0, 3, 7, 10, 14, 17}},
+        {2, {0, 4}},
+        {3, {0, 4, 7}},
+        {4, {0, 4, 7, 11}},
+        {5, {0, 4, 7, 11, 12}},
+        {5, {0, 4, 7, 11, 14}},
+        {6, {0, 4, 7, 11, 14, 17}},
+    };
+    Comb    c_[2][6];
     Biquad2 lowcut_;
     float   env_ = 0.f, fb_ = 0.9f;
+    int     n_ = 4;
+
+    const Shape &Chord() const
+    {
+        const int c = p_[fxp::fx12::CHORD];
+        return kShapes[c < 0 ? 0 : c > 15 ? 15 : c];
+    }
 
   public:
     void Changed(int) override
     {
         using namespace fxp::fx12;
-        const int *ch = kChords[p_[CHORD] & 7];
+        const Shape &ch = Chord();
+        n_ = ch.n;
         for(int k = 0; k < 2; k++)
-            for(int v = 0; v < 4; v++)
+            for(int v = 0; v < n_; v++)
             {
-                c_[k][v].Tune(Sr(), MidiHz(float(p_[ROOT] + ch[v]) + (k ? 0.05f : 0.f)));
+                c_[k][v].Tune(Sr(), MidiHz(float(p_[ROOT] + ch.semi[v]) + (k ? 0.05f : 0.f)));
                 c_[k][v].damp.Set(Biquad::LowPass, Sr(), ExpMap(N(BRIGHT), 800.f, 16000.f), 0.6f);
             }
         lowcut_.Set(Biquad::HighPass, Sr(), p_[LOW_CUT_F] ? ExpMap(N(LOW_CUT_F), 20.f, 800.f) : 20.f,
@@ -83,19 +117,24 @@ class Resonator : public Effect
         env_ += (a > env_ ? 0.01f : 0.0003f) * (a - env_);
         const float fb = Clamp(0.9f + N(FEEDBACK) * 0.098f + env_ * N(ENV_MOD) * 0.05f, 0.f, 0.998f);
         fb_ += 0.002f * (fb - fb_);
-        const float g = CombGain(fb_);
+        // CombGain is for four voices; keep the ring's level with more or fewer.
+        const float g = CombGain(fb_) * 2.f / std::sqrt(float(n_));
+        // PANNING spreads the voices from left to right.
+        const float spread = Has(PANNING) ? N(PANNING) : 1.f;
         float       wl = 0.f, wr = 0.f;
-        for(int v = 0; v < 4; v++)
+        for(int v = 0; v < n_; v++)
         {
             c_[0][v].fb = c_[1][v].fb = fb_;
-            wl += c_[0][v].Process(l * g);
-            wr += c_[1][v].Process(r * g);
+            const float pos = n_ > 1 ? float(v) / float(n_ - 1) : 0.5f;
+            const float pan = 0.5f + (pos - 0.5f) * spread;
+            wl += c_[0][v].Process(l * g) * std::sqrt(1.f - pan) * 1.414f;
+            wr += c_[1][v].Process(r * g) * std::sqrt(pan) * 1.414f;
         }
         lowcut_.Process(wl, wr);
         wl = SoftClip(wl), wr = SoftClip(wr);
         // BALANCE is not among what the firmware sends: mostly wet, as the
         // unit's resonator rings over the dry sound.
-        const float bal = p_[BALANCE] ? N(BALANCE) : 0.85f;
+        const float bal = Has(BALANCE) ? N(BALANCE) : 0.85f;
         l = Mix(l, wl, bal), r = Mix(r, wr, bal);
     }
 };
@@ -114,13 +153,15 @@ class HyperReso : public Effect
     {
         using namespace fxp::fx35;
         static const int kScale[2][4] = {{0, 4, 7, 11}, {0, 3, 7, 10}};
-        const int        root = 60 + p_[NOTE] - 17;
+        // raw 0-34 shows -17..-1, 1..18: semitones from the key's root, which is 1.
+        const int        key  = p_[SCALE] % 12, minor = (p_[SCALE] / 12) & 1;
+        const int        root = 60 + key + p_[NOTE] - 17;
         const float      sp   = float(p_[SPREAD] % 5) * 0.08f;
         for(int k = 0; k < 2; k++)
             for(int v = 0; v < 4; v++)
             {
                 const float det = (k ? 1.f : -1.f) * sp * float(v + 1);
-                c_[k][v].Tune(Sr(), MidiHz(float(root + kScale[p_[SCALE] & 1][v] + 12 * (v & 1)) + det));
+                c_[k][v].Tune(Sr(), MidiHz(float(root + kScale[minor][v] + 12 * (v & 1)) + det));
                 c_[k][v].damp.Set(Biquad::LowPass, Sr(), ExpMap(N(CHARACTER), 1500.f, 18000.f), 0.6f);
             }
         lowcut_.Set(Biquad::HighPass, Sr(), p_[LOW_CUT_F] ? ExpMap(N(LOW_CUT_F), 20.f, 800.f) : 60.f,
@@ -131,7 +172,7 @@ class HyperReso : public Effect
         using namespace fxp::fx35;
         const float a = std::fabs(l) + std::fabs(r);
         env_ += (a > env_ ? 0.01f : 0.0003f) * (a - env_);
-        const float fb = Clamp(0.9f + (p_[FEEDBACK] ? N(FEEDBACK) : 0.5f) * 0.095f
+        const float fb = Clamp(0.9f + (Has(FEEDBACK) ? N(FEEDBACK) : 0.5f) * 0.095f
                                    + env_ * N(ENV_MOD) * 0.05f,
                                0.f, 0.998f);
         fb_ += 0.002f * (fb - fb_);
@@ -145,7 +186,7 @@ class HyperReso : public Effect
         }
         lowcut_.Process(wl, wr);
         wl = SoftClip(wl), wr = SoftClip(wr);
-        const float bal = p_[BALANCE] ? N(BALANCE) : 0.85f;
+        const float bal = Has(BALANCE) ? N(BALANCE) : 0.85f;
         l = Mix(l, wl, bal), r = Mix(r, wr, bal);
     }
 };
@@ -176,12 +217,12 @@ class ChromaticPs : public Effect
         using namespace fxp::fx22;
         const float m  = (l + r) * 0.5f;
         const float a  = ps_[0].Process(m), b = ps_[1].Process(m);
-        const float la = p_[LEVEL1] ? Level(LEVEL1) : 1.f, lb = p_[LEVEL2] ? Level(LEVEL2) : 1.f;
-        const float pa = p_[PAN1] ? N(PAN1) : 0.f, pb = p_[PAN2] ? N(PAN2) : 1.f;
+        const float la = Has(LEVEL1) ? Level(LEVEL1) : 1.f, lb = Has(LEVEL2) ? Level(LEVEL2) : 1.f;
+        const float pa = Has(PAN1) ? N(PAN1) : 0.f, pb = Has(PAN2) ? N(PAN2) : 1.f;
         float       wl = a * la * std::sqrt(1.f - pa) + b * lb * std::sqrt(1.f - pb);
         float       wr = a * la * std::sqrt(pa) + b * lb * std::sqrt(pb);
         lo_.Process(wl, wr), hi_.Process(wl, wr);
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 1.f;
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
         l = Mix(l, wl * lv, N(BALANCE)), r = Mix(r, wr * lv, N(BALANCE));
     }
 };
@@ -258,11 +299,11 @@ class Vocoder : public Effect
         {
             const float m = std::fabs(mod_[b].Process(in));
             env_[b] += (m > env_[b] ? 0.02f : 0.002f) * (m - env_[b]);
-            out += car_[b].Process(car) * env_[b] * 25.f;
+            out += car_[b].Process(car) * env_[b] * 9.f;
         }
-        const float lv = p_[LEVEL] ? Level(LEVEL) : 1.f;
-        l = Mix(l, out * lv, p_[BALANCE] ? N(BALANCE) : 1.f);
-        r = Mix(r, out * lv, p_[BALANCE] ? N(BALANCE) : 1.f);
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
+        l = Mix(l, out * lv, Has(BALANCE) ? N(BALANCE) : 1.f);
+        r = Mix(r, out * lv, Has(BALANCE) ? N(BALANCE) : 1.f);
     }
 };
 

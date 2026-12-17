@@ -14,8 +14,11 @@ static float get_bpm(void) { return tempo; }
 static void check_value(const audio_fx_api_v2_t *api, void *instance,
                         const char *key, const char *expected)
 {
-    char text[128];
-    assert(api->get_param(instance, key, text, sizeof(text)) == (int)strlen(expected));
+    char text[512];
+    const int length = api->get_param(instance, key, text, sizeof(text));
+    if (length != (int)strlen(expected) || strcmp(text, expected) != 0)
+        fprintf(stderr, "%s is %s, expected %s\n", key, length >= 0 ? text : "(none)", expected);
+    assert(length == (int)strlen(expected));
     assert(strcmp(text, expected) == 0);
 }
 
@@ -54,7 +57,7 @@ static void check_audio(const audio_fx_api_v2_t *api, void *instance, int index,
 
 static void check_control_bounds(const audio_fx_api_v2_t *api, void *instance)
 {
-    char metadata[1024], key[20], original[16], highest[16];
+    char metadata[16384], key[20], original[16], lowest[16], highest[16];
     assert(api->get_param(instance, "chain_params", metadata, sizeof(metadata)) > 0);
     char *row = metadata;
     while ((row = strstr(row, "{\"key\":\""))) {
@@ -62,11 +65,13 @@ static void check_control_bounds(const audio_fx_api_v2_t *api, void *instance)
         char *end = strchr(row, '}');
         assert(end);
         *end = '\0';
+        const char *min = strstr(row, "\"min\":");
         const char *max = strstr(row, "\"max\":");
+        snprintf(lowest, sizeof(lowest), "%d", min ? atoi(min + 6) : 0);
         snprintf(highest, sizeof(highest), "%d", max ? atoi(max + 6) : 1);
         assert(api->get_param(instance, key, original, sizeof(original)) > 0);
         for (int i = 0; i < 2; ++i) {
-            const char *value = i ? highest : "0";
+            const char *value = i ? highest : lowest;
             int16_t input[BLOCK * 2] = { 4096, -2048 };
             api->set_param(instance, key, value);
             check_value(api, instance, key, value);
@@ -84,15 +89,20 @@ static void check_rate(audio_fx_init_v2_fn init, int rate)
     const audio_fx_api_v2_t *api = init(&host);
     assert(api && api->api_version == AUDIO_FX_API_VERSION_2);
     void *instance = api->create_instance(NULL, NULL);
-    void *second = api->create_instance(NULL, "{\"effect\":\"Isolator\",\"control_1\":123}");
+    void *second = api->create_instance(NULL, "{\"effect\":\"Isolator\",\"layout\":2,\"control_1\":23}");
+    // State saved before the current control layout keeps its effect only.
+    void *older = api->create_instance(NULL, "{\"effect\":\"Isolator\",\"control_1\":123}");
+    assert(older);
+    check_value(api, older, "control_1", "50");
+    api->destroy_instance(older);
     assert(instance && second);
     check_value(api, second, "effect_name", "Isolator");
-    check_value(api, second, "control_1", "123");
+    check_value(api, second, "control_1", "23");
     check_value(api, instance, "name", "Esspee");
     check_value(api, instance, "effect_count", "48");
     check_value(api, instance, "effect_name", "Filter+Drive");
 
-    char index_text[16], name[64], metadata[2048], state[256];
+    char index_text[16], name[64], metadata[16384], state[256];
     char names[MODELS][64];
     for (int i = 0; i < MODELS; ++i) {
         tempo = 120.f;
@@ -117,22 +127,24 @@ static void check_rate(audio_fx_init_v2_fn init, int rate)
     }
 
     api->set_param(instance, "effect", "Ko-Da-Ma");
-    api->set_param(instance, "control_3", "180");
+    api->set_param(instance, "control_3", "70");
     api->set_param(instance, "control_6", "PAN");
     check_value(api, instance, "control_6", "1");
+    api->set_param(instance, "control_1", "1/8");
+    check_value(api, instance, "control_1", "6");
     assert(api->get_param(instance, "chain_params", metadata, sizeof(metadata)) > 0);
-    assert(strstr(metadata, "\"options\":[\"SINGLE\",\"PAN\"]"));
+    assert(strstr(metadata, "\"options\":[\"SNGL\",\"PAN\"]"));
     api->set_param(instance, "effect_index", "48");
     api->set_param(instance, "control_3", "-1");
-    api->set_param(instance, "control_3", "256");
+    api->set_param(instance, "control_3", "101");
     check_value(api, instance, "effect_name", "Ko-Da-Ma");
-    check_value(api, instance, "control_3", "180");
+    check_value(api, instance, "control_3", "70");
     api->set_param(instance, "effect", "Sub Sonic");
     assert(api->get_param(instance, "control_2", metadata, sizeof(metadata)) == -1);
     api->set_param(instance, "effect", "Ko-Da-Ma");
-    check_value(api, instance, "control_3", "180");
+    check_value(api, instance, "control_3", "70");
     check_value(api, second, "effect_name", "Isolator");
-    check_value(api, second, "control_1", "123");
+    check_value(api, second, "control_1", "23");
     assert(api->get_param(instance, "ui_hierarchy", metadata, 2) == -1);
 
     tempo = 94.f;

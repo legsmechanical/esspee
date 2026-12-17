@@ -2,7 +2,7 @@
   "id": "esspee",
   "name": "Esspee",
   "abbrev": "ESP",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "48 performance effects for Schwung, powered by the dm-404 software models.",
   "author": "James Draper with dm-404 contributors",
   "license": "MIT AND LGPL-2.1-only",

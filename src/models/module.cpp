@@ -13,31 +13,93 @@
 
 namespace {
 
-constexpr int kControls = 6;
+constexpr int kControls = 8;
 constexpr int kFadeFrames = 128;
+// Saved state names its control layout; state without one predates these
+// controls and keeps only its effect.
+constexpr int kLayout = 2;
 constexpr const char *kControlKeys[kControls] = {
-    "control_1", "control_2", "control_3", "control_4", "control_5", "control_6"
+    "control_1", "control_2", "control_3", "control_4",
+    "control_5", "control_6", "control_7", "control_8"
 };
+
+#include "labels.inc"
+
+enum Kind { kLinear, kList, kSync, kFree };
 
 struct Control {
     const char *name;
-    int offset;
-    int maximum;
-    int initial;
+    Kind kind;
+    int offset;  // the parameter written (kSync: the effect's SYNC switch)
+    int aux;     // kSync: the TIME/RATE parameter; kFree: the SYNC control's position
+    int lo, hi;  // shown range (lists: 0 .. options - 1)
+    int rlo, rhi; // raw range it covers
+    const char *const *labels;
+    int initial; // shown value
 };
+
+template <size_t n>
+constexpr Control List(const char *name, int offset, const char *const (&labels)[n], int initial)
+{
+    return {name, kList, offset, 0, 0, int(n) - 1, 0, int(n) - 1, labels, initial};
+}
+template <size_t n>
+constexpr Control Spread(const char *name, int offset, const char *const (&labels)[n], int initial)
+{
+    return {name, kList, offset, 0, 0, int(n) - 1, 0, 255, labels, initial};
+}
+template <size_t n>
+constexpr Control Sync(const char *name, int offset, int time, const char *const (&labels)[n], int initial)
+{
+    return {name, kSync, offset, time, 0, int(n) - 1, 0, 255, labels, initial};
+}
+#define PCT(name, offset, initial) Control{name, kLinear, offset, 0, 0, 100, 0, 255, nullptr, initial}
+#define BIP(name, offset, initial) Control{name, kLinear, offset, 0, -100, 100, 0, 255, nullptr, initial}
+#define FBK(name, offset, initial) Control{name, kLinear, offset, 0, 0, 99, 0, 255, nullptr, initial}
+#define INT(name, offset, lo, hi, rlo, rhi, initial) \
+    Control{name, kLinear, offset, 0, lo, hi, rlo, rhi, nullptr, initial}
+#define FREE(name, offset, link, initial) Control{name, kFree, offset, link, 0, 100, 0, 255, nullptr, initial}
+#define LIST(name, offset, labels, initial) List(name, offset, labels, initial)
+#define SPREAD(name, offset, labels, initial) Spread(name, offset, labels, initial)
+#define SYNC(name, offset, time, labels, initial) Sync(name, offset, time, labels, initial)
 
 struct Model {
     int id;
     const char *name;
     int count;
     Control controls[kControls];
-    // -1 leaves the model's neutral value in place.
+    // Raw values of the parameters no control writes; -1 leaves one unset.
     int defaults[sp404fx::Effect::kMaxParams];
 };
 
 constexpr Model kModels[] = {
 #include "catalog.inc"
 };
+
+// A shown value on [lo, hi] as a raw value on [rlo, rhi].
+constexpr int Scale(int value, int lo, int hi, int rlo, int rhi)
+{
+    return hi == lo ? rlo : rlo + ((value - lo) * (rhi - rlo) * 2 + (hi - lo)) / (2 * (hi - lo));
+}
+
+constexpr bool CatalogValid()
+{
+    for (const auto &model : kModels) {
+        if (model.count < 1 || model.count > kControls)
+            return false;
+        for (int i = 0; i < model.count; ++i) {
+            const auto &c = model.controls[i];
+            if (c.initial < c.lo || c.initial > c.hi || c.offset < 0 || c.offset >= fxp::kParamCount[model.id])
+                return false;
+            if (c.kind == kFree && (c.aux < 0 || c.aux >= model.count || model.controls[c.aux].kind != kSync))
+                return false;
+            if (c.kind == kSync && (c.aux < 0 || c.aux >= fxp::kParamCount[model.id]))
+                return false;
+        }
+    }
+    return true;
+}
+static_assert(CatalogValid(), "catalog.inc: a control is out of range");
 constexpr int kModelCount = sizeof(kModels) / sizeof(kModels[0]);
 static_assert(kModelCount == 48);
 
@@ -153,9 +215,13 @@ public:
         if (read_field(json, "effect_index", value) || read_field(json, "effect", value))
             model_index(value, index);
         auto controls = values_[index];
-        for (int i = 0; i < kModels[index].count; ++i) {
+        int layout = 0;
+        if (read_field(json, "layout", value))
+            read_integer(value, 0, 1000, layout);
+        for (int i = 0; layout == kLayout && i < kModels[index].count; ++i) {
+            const auto &c = kModels[index].controls[i];
             if (read_field(json, kControlKeys[i], value))
-                read_integer(value, 0, kModels[index].controls[i].maximum, controls[i]);
+                read_integer(value, c.lo, c.hi, controls[i]);
         }
         if (!select(index))
             return false;
@@ -180,12 +246,12 @@ public:
         if (control < 0)
             return;
         const auto &parameter = model().controls[control];
-        int raw;
-        if (read_integer(value, 0, parameter.maximum, raw))
-            set_control(control, raw);
-        else if (const auto labels = control_labels(control)) {
-            for (int i = 0; i < 2; ++i)
-                if (std::strcmp(value, labels[i]) == 0)
+        int shown;
+        if (read_integer(value, parameter.lo, parameter.hi, shown))
+            set_control(control, shown);
+        else if (parameter.labels) {
+            for (int i = parameter.lo; i <= parameter.hi; ++i)
+                if (std::strcmp(value, parameter.labels[i]) == 0)
                     set_control(control, i);
         }
     }
@@ -204,7 +270,7 @@ public:
         else if (std::strcmp(key, "sample_rate") == 0)
             result.append("%d", static_cast<int>(context_.sr));
         else if (std::strcmp(key, "state") == 0) {
-            result.append("{\"effect_index\":%d", index_);
+            result.append("{\"effect_index\":%d,\"layout\":%d", index_, kLayout);
             for (int i = 0; i < model().count; ++i)
                 result.append(",\"%s\":%d", kControlKeys[i], values_[index_][i]);
             result.append("}");
@@ -214,11 +280,14 @@ public:
                 const auto &p = model().controls[i];
                 result.append("%s{\"key\":\"%s\",\"name\":\"%s\",",
                               i ? "," : "", kControlKeys[i], p.name);
-                if (const auto labels = control_labels(i))
-                    result.append("\"type\":\"enum\",\"default\":%d,\"options\":[\"%s\",\"%s\"]}",
-                                  p.initial, labels[0], labels[1]);
-                else
-                    result.append("\"type\":\"int\",\"min\":0,\"max\":%d,\"default\":%d,\"step\":1}", p.maximum, p.initial);
+                if (p.labels) {
+                    result.append("\"type\":\"enum\",\"default\":%d,\"options\":[", p.initial);
+                    for (int j = p.lo; j <= p.hi; ++j)
+                        result.append("%s\"%s\"", j > p.lo ? "," : "", p.labels[j]);
+                    result.append("]}");
+                } else
+                    result.append("\"type\":\"int\",\"min\":%d,\"max\":%d,\"default\":%d,\"step\":1}",
+                                  p.lo, p.hi, p.initial);
             }
             result.append("]");
         } else if (std::strcmp(key, "ui_hierarchy") == 0) {
@@ -271,12 +340,15 @@ private:
         if (!effect)
             return false;
         effect->Init(context_);
+        // Unset parameters keep the model's own values, except EQ-style gains,
+        // whose neutral raw value is not 0.
         for (int i = 0; i < fxp::kParamCount[next.id]; ++i) {
-            const int value = next.defaults[i];
-            effect->Set(i, value >= 0 ? value : fxp::kNeutral[next.id][i]);
+            const int value = next.defaults[i] >= 0 ? next.defaults[i] : fxp::kNeutral[next.id][i];
+            if (next.defaults[i] >= 0 || value != 0)
+                effect->Set(i, value);
         }
-        for (int i = 0; i < next.count; ++i)
-            effect->Set(next.controls[i].offset, values_[index][i]);
+        written_.fill(-1);
+        apply(*effect, next, values_[index]);
         effect->Changed(-1);
         effect->Engage();
         effect_ = std::move(effect);
@@ -294,27 +366,43 @@ private:
         return -1;
     }
 
-    const char *const *control_labels(int index) const
+    // Writes the raw parameters the controls stand for, skipping any that
+    // already hold that value.
+    void apply(sp404fx::Effect &effect, const Model &m, const std::array<int, kControls> &values)
     {
-        static const char *const switches[] = {"OFF", "ON"};
-        static const char *const delay_modes[] = {"SINGLE", "PAN"};
-        static const char *const tremolo_modes[] = {"TREMOLO", "PAN"};
-        const auto &control = model().controls[index];
-        if (control.maximum != 1)
-            return nullptr;
-        if (model().id == 36)
-            return delay_modes;
-        if (model().id == 16)
-            return tremolo_modes;
-        return switches;
+        auto write = [&](int parameter, int raw) {
+            if (written_[parameter] != raw) {
+                written_[parameter] = raw;
+                effect.Set(parameter, raw);
+            }
+        };
+        for (int i = 0; i < m.count; ++i) {
+            const auto &c = m.controls[i];
+            const int v = values[i];
+            switch (c.kind) {
+            case kLinear:
+            case kList:
+                write(c.offset, Scale(v, c.lo, c.hi, c.rlo, c.rhi));
+                break;
+            case kSync:
+                write(c.offset, v > 0);
+                if (v > 0)
+                    write(c.aux, Scale(v - 1, 0, c.hi - 1, c.rlo, c.rhi));
+                break;
+            case kFree:
+                if (values[c.aux] == 0)
+                    write(c.offset, Scale(v, c.lo, c.hi, c.rlo, c.rhi));
+                break;
+            }
+        }
     }
 
     void set_control(int index, int value)
     {
         if (values_[index_][index] == value)
             return;
-        effect_->Set(model().controls[index].offset, value);
         values_[index_][index] = value;
+        apply(*effect_, model(), values_[index_]);
     }
 
     void control_list(Text &result) const
@@ -331,6 +419,7 @@ private:
     sp404fx::Context context_;
     std::unique_ptr<sp404fx::Effect> effect_;
     std::array<std::array<int, kControls>, kModelCount> values_{};
+    std::array<int, sp404fx::Effect::kMaxParams> written_{};
     int index_ = -1;
     int fade_ = 0;
 };
