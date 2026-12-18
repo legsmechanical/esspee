@@ -23,6 +23,9 @@
 #define KDM_PAN_MEASURED_LEFT 3982
 #define KDM_PAN_MEASURED_RIGHT 1997
 #define KDM_DENORMAL_FLOOR 1.0e-20f
+/* The delay memory holds this long, so slower tempos than the measured one
+ * keep their full note lengths. */
+#define KDM_BUFFER_SECONDS 6
 
 static const int KDM_TIME_DELAYS[16] = {
     3982, 5326, 5998, 7966,
@@ -213,11 +216,22 @@ static float send_target(int raw)
            (1.0f / KDM_SEND_REFERENCE_INPUT_SAMPLES);
 }
 
+/* The measured delays are note lengths at KDM_MEASURED_BPM. Scale one to the
+ * current tempo, halving it while it is longer than the delay memory. */
+static int tempo_frames(const kdm_state_t *state, int frames)
+{
+    double scaled = (double)frames * (double)state->time_scale;
+    while (scaled > (double)(state->delay_buffer_frames - 1)) scaled *= 0.5;
+    if (scaled < 1.0) scaled = 1.0;
+    return (int)(scaled + 0.5);
+}
+
 static void update_delay_target(kdm_state_t *state)
 {
-    int left = kdm_delay_frames_for_raw(state->params.time, state->sample_rate);
-    int right = kdm_right_delay_frames(state->params.time, state->params.mode,
-                                       state->sample_rate);
+    int left = tempo_frames(state, kdm_delay_frames_for_raw(
+        state->params.time, state->sample_rate));
+    int right = tempo_frames(state, kdm_right_delay_frames(
+        state->params.time, state->params.mode, state->sample_rate));
     if (left == state->delay_to_l && right == state->delay_to_r) return;
 
     /* Restart from the currently dominant tap. This avoids discontinuous
@@ -249,8 +263,8 @@ int kdm_init(kdm_state_t *state, int sample_rate)
     if (!state || (sample_rate != 44100 && sample_rate != 48000)) return -1;
     memset(state, 0, sizeof(*state));
     state->sample_rate = sample_rate;
-    state->delay_buffer_frames = scale_measured_frames(
-        KDM_MAX_MEASURED_DELAY_FRAMES, sample_rate) + 1;
+    state->delay_buffer_frames = KDM_BUFFER_SECONDS * sample_rate + 1;
+    state->time_scale = 1.0f;
     state->delay_fade_frames = (int)(KDM_DELAY_FADE_SECONDS * sample_rate + 0.5f);
     state->smooth_coefficient = 1.0f /
         (KDM_SMOOTH_TIME_SECONDS * (float)sample_rate);
@@ -321,6 +335,13 @@ int kdm_set_param(kdm_state_t *state, const char *key, const char *value)
     *target = raw;
     update_targets(state);
     return 0;
+}
+
+void kdm_set_tempo(kdm_state_t *state, float bpm)
+{
+    if (!state || !(bpm >= 20.0f && bpm <= 300.0f)) return;
+    state->time_scale = KDM_MEASURED_BPM / bpm;
+    update_delay_target(state);
 }
 
 int kdm_get_raw(const kdm_state_t *state, const char *key, int *value)

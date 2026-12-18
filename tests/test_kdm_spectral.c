@@ -158,8 +158,8 @@ int main(void)
         kdm_state_t rate44;
         assert(kdm_init(&rate48, 48000) == 0);
         assert(kdm_init(&rate44, 44100) == 0);
-        assert(rate48.delay_buffer_frames == 127967);
-        assert(rate44.delay_buffer_frames == 117570);
+        assert(rate48.delay_buffer_frames == 288001);
+        assert(rate44.delay_buffer_frames == 264601);
         assert(rate48.delay_fade_frames == 960);
         assert(rate44.delay_fade_frames == 882);
         assert(fabsf(rate48.smooth_coefficient - 1.0f / 480.0f) < 1.0e-9f);

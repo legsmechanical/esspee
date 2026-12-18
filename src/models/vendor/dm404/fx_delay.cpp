@@ -1,7 +1,11 @@
 // Delays and loopers: TimeCtrlDly, Tape Echo, Sync Delay, Ko-Da-Ma,
 // SX Delay, Zan-Zou, Cloud Delay, DJFX Delay, DJFX Looper, Back Spin,
 // Scatter.
+#include <cstdio>
+#include <new>
+
 #include "fx_all.h"
+#include "ko_da_ma.h"
 
 namespace sp404fx {
 
@@ -182,40 +186,65 @@ class SyncDelay : public Effect
     }
 };
 
-// 36 Ko-Da-Ma: an echo fed by SEND, so it can be thrown in and left to
-// ring; MODE 1 is ping-pong.
+// 36 Ko-Da-Ma: the delay measured from the hardware (src/dsp/ko_da_ma.c): its
+// note lengths, SEND and FEEDBACK curves and damping, following the tempo.
+// The dry sound always passes; MODE PAN puts the right repeat at half time.
 class KoDaMa : public Effect
 {
-    Echo e_;
+    kdm_state_t s_{};
+    bool        ready_ = false;
+    int         sent_[6] = {-1, -1, -1, -1, -1, -1};
 
   public:
+    ~KoDaMa() override
+    {
+        if(ready_)
+            kdm_destroy(&s_);
+    }
     void Init(const Context &c) override
     {
         Effect::Init(c);
-        e_.Init(c.sr);
+        if(kdm_init(&s_, int(c.sr)) != 0)
+            throw std::bad_alloc();
+        ready_ = true;
     }
-    void Changed(int i) override
+    void Changed(int) override
     {
         using namespace fxp::fx36;
-        const float t = kSyncBeats[p_[TIME] & 15] * ctx_->Beat() * Sr();
-        e_.time.Set(t);
-        if(i < 0)
-            e_.time.Reset(t);
-        e_.fb = N(FEEDBACK) * 0.99f;
-        e_.SetDamp(Sr(), Has(H_DAMP_F) ? Pick(kHighDampHz, p_[H_DAMP_F]) : 22000.f,
-                   Pick(kLowDampHz, p_[L_DAMP_F]));
+        static const char *const keys[6] = {"time", "feedback", "send", "l_damp", "h_damp", "mode"};
+        // The measured curves are indexed 0-127; the damping lists spread
+        // over that range, FLAT at its ends.
+        const int low  = p_[L_DAMP_F] < 0 ? 0 : p_[L_DAMP_F] > 11 ? 11 : p_[L_DAMP_F];
+        const int high = !Has(H_DAMP_F) || p_[H_DAMP_F] > 14 ? 14 : p_[H_DAMP_F] < 0 ? 0 : p_[H_DAMP_F];
+        const int v[6] = {p_[TIME] & 15,
+                          int(N(FEEDBACK) * 127.f + 0.5f),
+                          int(N(SEND) * 127.f + 0.5f),
+                          (low * 127 + 5) / 11,
+                          (high * 127 + 7) / 14,
+                          p_[MODE] ? 64 : 0};
+        for(int i = 0; i < 6; ++i)
+        {
+            if(v[i] == sent_[i])
+                continue;
+            sent_[i] = v[i];
+            char text[8];
+            std::snprintf(text, sizeof(text), "%d", v[i]);
+            kdm_set_param(&s_, keys[i], i ? text : kdm_time_label_for_raw(v[i]));
+        }
+        kdm_set_tempo(&s_, ctx_->bpm);
     }
     void Process(float &l, float &r) override
     {
-        using namespace fxp::fx36;
-        const float s = N(SEND);
-        float       wl, wr;
-        if(p_[MODE])
-            e_.Process((l + r) * s, 0.f, wl, wr, 1.f, true);
-        else
-            e_.Process(l * s, r * s, wl, wr);
-        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
-        l += wl * lv, r += wr * lv;
+        int16_t io[2] = {Pcm(l), Pcm(r)};
+        kdm_process(&s_, io, 1);
+        l = io[0] / 32768.f, r = io[1] / 32768.f;
+    }
+
+  private:
+    static int16_t Pcm(float x)
+    {
+        const float v = Clamp(x * 32768.f, -32768.f, 32767.f);
+        return int16_t(std::lrint(v));
     }
 };
 

@@ -105,7 +105,7 @@
       PCT("RESONANCE", 4, 86)},
      {-1, -1, -1, -1, -1}},
     {26, "Slicer", 7,
-     {INT("PATTERN", 0, 1, 32, 0, 31, 2), FREE("SPEED", 2, 5, 28), PCT("DEPTH", 1, 100), PCT("SHUFFLE", 5, 0),
+     {INT("PATTERN", 0, 1, 32, 0, 31, 1), FREE("SPEED", 2, 5, 28), PCT("DEPTH", 1, 100), PCT("SHUFFLE", 5, 0),
       LIST("MODE", 8, kSlicerMode, 0), SYNC("SYNC", 3, 2, kSync22, 16), PCT("ATTACK", 4, 0)},
      {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1}},
     {27, "Auto Pitch", 2,

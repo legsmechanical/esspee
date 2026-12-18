@@ -68,7 +68,8 @@ class Reverb : public Effect
     }
 };
 
-// 37 Ha-Dou: a reverb whose tail swims (MOD DEPTH), "wave motion".
+// 37 Ha-Dou: a reverb whose tail swims (MOD DEPTH), "wave motion". The swim
+// runs at the 2 Hz measured from the hardware.
 class HaDou : public Effect
 {
     Room       rm_;
@@ -82,7 +83,7 @@ class HaDou : public Effect
         rm_.Init(c.sr);
         lfo_.Init(c.sr);
         lfo_.SetWaveform(Oscillator::WAVE_SIN);
-        lfo_.SetFreq(0.35f);
+        lfo_.SetFreq(2.f);
     }
     void Changed(int) override
     {
@@ -98,8 +99,9 @@ class HaDou : public Effect
         const float m  = lfo_.Process() * N(MOD_DEPTH);
         const float ms = 0.001f * Sr();
         d_[0].Write(wl), d_[1].Write(wr);
-        wl = d_[0].Read((12.f + 10.f * m) * ms);
-        wr = d_[1].Read((12.f - 10.f * m) * ms);
+        // The same pitch movement the slower swim had.
+        wl = d_[0].Read((12.f + 1.75f * m) * ms);
+        wr = d_[1].Read((12.f - 1.75f * m) * ms);
         const float lv = Level(LEVEL);
         l += wl * lv, r += wr * lv;
     }

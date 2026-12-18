@@ -1,3 +1,16 @@
+# Esspee v0.7.0
+
+- Ko-Da-Ma is the delay measured from an SP-404MKII by the 0.4 research
+  build again: its SEND and FEEDBACK curves, damping, and MODE PAN with the
+  right repeat at half time. Its note lengths now follow the tempo.
+- Slicer plays the 32 level patterns measured from the hardware, with the
+  measured DEPTH and free SPEED curves. With SYNC on, the SPEED note is four
+  steps long (at 1/4 the pattern takes a bar), as measured; it was four times
+  slower. PATTERN starts at 1.
+- Ha-Dou's tail swims at the measured 2 Hz.
+- Scatter is unchanged: the measurements of its step sources do not agree
+  with each other well enough to build on.
+
 # Esspee v0.6.0
 
 - Every effect shows the parameters of the SP-404MKII manual's MFX List, up to

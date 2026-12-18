@@ -30,3 +30,7 @@ the parameter lists in Roland's public SP-404MKII reference manual (MFX List),
 exposed the manual's parameters, extended the vendored dm-404 models where
 they ignored or mis-scaled one, and ran automated and on-device tests. No
 firmware, binary or decompiled code was used.
+
+For Esspee v0.7.0, Claude put the Ko-Da-Ma and Slicer measurements of the 0.4
+research build (`src/dsp`) back into the current models and made them follow
+the host tempo.

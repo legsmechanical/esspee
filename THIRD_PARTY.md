@@ -27,7 +27,8 @@ Esspee v0.5 and later use these public source dependencies:
 
 Esspee modifies its vendored dm-404 models (`src/models/vendor/dm404`) so the
 parameters it exposes follow the SP-404MKII manual: value lists, scales,
-switches the upstream models ignored, and output levels. A parameter that
+switches the upstream models ignored, and output levels. Its Ko-Da-Ma and
+Slicer models are replaced by Esspee's own hardware measurements (`src/dsp`). A parameter that
 was never written keeps the model's own value; a written 0 means 0. The
 model code uses direct includes for the components built here. The vendored
 DaisySP noise generator uses defined unsigned wraparound, the pitch shifter

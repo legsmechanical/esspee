@@ -8,6 +8,8 @@ using namespace daisysp;
 
 namespace {
 
+#include "slicer_tables.inc"
+
 // RATE on the phaser/flanger: 4 bars down to 0.016 bars per cycle.
 float BarsRate(float n, float beat)
 {
@@ -255,8 +257,10 @@ class RingMod : public Effect
     }
 };
 
-// 26 Slicer: a 16-step gate, one of 32 patterns (PATTERN), each step one
-// SPEED note long (2/1 - 1/64T), with SHUFFLE and a soft ATTACK.
+// 26 Slicer: the 32 level patterns measured from the hardware, 16 steps of
+// 8 points each (src/dsp/slicer_tables.inc). With SYNC on the SPEED note is
+// four steps long (1/4: the pattern takes a bar); off, SPEED follows the
+// measured curve. SHUFFLE delays the even steps, ATTACK softens the edges.
 class Slicer : public Effect
 {
     double pos_ = 0.0; // in steps
@@ -267,19 +271,21 @@ class Slicer : public Effect
     {
         Effect::Init(c);
         g_.Init(c.sr, 1.f);
+        g_.Reset(1.f);
     }
     void Changed(int) override { g_.Init(Sr(), 0.3f + N(fxp::fx26::ATTACK) * 20.f); }
     void Engage() override { pos_ = 0.0; }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx26;
-        // SYNC on: each step is one of the 22 note lengths; off: SPEED sets
-        // the time the 16-step pattern takes, 8 s down to 0.25 s.
-        const float step_s = !Has(SYNC) || p_[SYNC] ? Note22(N(SPEED)) * ctx_->Beat()
-                                                    : ExpMap(1.f - N(SPEED), 0.25f, 8.f) / 16.f;
+        // The measured free-running curve gives a rate of 19.73 for a
+        // pattern of 1.221 s.
+        const float step_s = !Has(SYNC) || p_[SYNC]
+                                 ? Note22(N(SPEED)) * ctx_->Beat() * 0.25f
+                                 : 19.7297297f * 1.221f / Curve(SLICER_SPEED_SYNC_OFF, N(SPEED)) / 16.f;
         pos_ += 1.0 / (step_s * Sr());
         if(pos_ >= 16.0)
-            pos_ -= 16.0;
+            pos_ -= 16.0 * std::floor(pos_ / 16.0);
         // SHUFFLE delays the even-numbered steps (2, 4, ...) by up to half a step.
         const double pair  = std::floor(pos_ / 2.0) * 2.0;
         const double split = 1.0 + 0.5 * N(SHUFFLE);
@@ -287,15 +293,18 @@ class Slicer : public Effect
         const bool   late  = into >= split;
         const int    step  = int(pair) + (late ? 1 : 0);
         const float  frac  = float(late ? (into - split) / (2.0 - split) : into / split);
-        // Patterns: bit masks generated from the pattern number, always
-        // opening on the first step.
-        const uint32_t pat  = Pattern(p_[PATTERN] & 31);
-        const bool     open = (pat >> step) & 1;
-        // MODE LEGATO holds the level across open steps; SLASH drops it to
-        // the floor at the end of every step.
-        const bool     gap  = p_[MODE] && frac >= 0.85f;
-        const float    tgt  = open && !gap ? 1.f : 1.f - N(DEPTH);
-        g_.Set(tgt);
+        const int    pat   = p_[PATTERN] & 31;
+        const float  at    = (step + frac) * 8.f;
+        const int    bin   = int(at) & 127;
+        const float  a     = SLICER_ENVELOPES[pat][bin];
+        float        level = a + (SLICER_ENVELOPES[pat][(bin + 1) & 127] - a) * (at - std::floor(at));
+        level = Clamp((level - SLICER_ENVELOPE_MIN[pat]) / (SLICER_ENVELOPE_MAX[pat] - SLICER_ENVELOPE_MIN[pat]),
+                      0.f, 1.f);
+        // MODE SLASH drops to the floor before the next step sounds.
+        if(p_[MODE] && frac >= 0.85f)
+            level = 0.f;
+        const float depth = Curve(SLICER_DEPTH, N(DEPTH));
+        g_.Set(1.f - depth + depth * level);
         const float g = g_.Next();
         l *= g, r *= g;
         if(Has(LEVEL))
@@ -303,14 +312,12 @@ class Slicer : public Effect
     }
 
   private:
-    static uint32_t Pattern(int n)
+    // A measured curve of 128 points read at 0..1.
+    static float Curve(const float (&table)[128], float n)
     {
-        static const uint16_t kPat[32] = {
-            0xffff, 0x5555, 0xaaab, 0x3333, 0x7777, 0xdddd, 0x6db6, 0x9249, 0x0f0f, 0xf0f1,
-            0x5f5f, 0xa5a5, 0x6666, 0x3c3c, 0xcccd, 0x1111, 0x8889, 0x7d7d, 0xbebf, 0x5b5b,
-            0x2d2d, 0xb6db, 0x7575, 0xe7e7, 0x3f3f, 0xfcfd, 0x0f3f, 0x55ff, 0xff55, 0x6f6f,
-            0xf6f7, 0x9999};
-        return kPat[n] | 1u;
+        const float x = Clamp(n, 0.f, 1.f) * 127.f;
+        const int   i = x >= 126.f ? 126 : int(x);
+        return table[i] + (table[i + 1] - table[i]) * (x - float(i));
     }
 };
 

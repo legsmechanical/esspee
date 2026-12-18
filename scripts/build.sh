@@ -17,6 +17,7 @@ docker run --rm --platform linux/arm64 --user "$(id -u):$(id -g)" \
     bash -euo pipefail -c '
         make -C /work/src/models test OUT=/output/esspee
         cd /output/esspee
+        rm -f ko_da_ma.o
         for elf in esspee.so libesspee-daisy.so; do
             file "$elf" | grep -q "ARM aarch64"
             # Move uses glibc 2.35 and GCC 11 libstdc++.
@@ -43,7 +44,7 @@ cp -f "$project/vendor/dm404/LICENSE" "$package/LICENSES/DM-404-MIT.txt"
 cp -f "$project/vendor/daisy/LICENSE" "$package/LICENSES/DAISYSP-MIT.txt"
 cp -f "$project/vendor/daisy-lgpl/LICENSE" "$package/LICENSES/DAISYSP-LGPL-2.1.txt"
 tar -C "$root" -czf "$package/source.tar.gz" \
-    src/models src/dsp/host src/module.json src/help.json LICENSE LICENSES/SCHWUNG-MIT.txt THIRD_PARTY.md
+    src/models src/dsp src/module.json src/help.json LICENSE LICENSES/SCHWUNG-MIT.txt THIRD_PARTY.md
 tar -C "$staging" -czf "$staging/esspee-module.tar.gz" esspee
 
 "$root/tests/test_package.sh" "$staging/esspee-module.tar.gz"

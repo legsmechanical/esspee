@@ -43,8 +43,8 @@ if you need those presets to recall with the original engine.
 
 Esspee includes MIT and LGPL-2.1-only components. The archive includes
 corresponding source and a replaceable DaisySP-LGPL shared library. See
-[third-party notices](THIRD_PARTY.md). The previous measurements are described
-in the [legacy notes](legacy/README.md).
+[third-party notices](THIRD_PARTY.md). Ko-Da-Ma and Slicer use the hardware measurements of the
+0.4 research build, described in the [legacy notes](legacy/README.md).
 
 Esspee is an independent project. Roland, SP-404MKII, Ableton, and Move
 identify the products it references.

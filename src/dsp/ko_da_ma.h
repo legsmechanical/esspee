@@ -3,10 +3,16 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define KDM_RAW_MIN 0
 #define KDM_RAW_MAX 127
 #define KDM_MEASURED_SAMPLE_RATE 48000
 #define KDM_MAX_MEASURED_DELAY_FRAMES 127966
+/* The tempo the delays were measured at: 1/1 is 127,966 frames. */
+#define KDM_MEASURED_BPM 90.0f
 
 typedef struct {
     int time;
@@ -32,6 +38,7 @@ typedef struct {
     int delay_to_l;
     int delay_to_r;
     int delay_fade_position;
+    float time_scale;
 
     float send_gain;
     float send_gain_target;
@@ -59,10 +66,16 @@ int kdm_init(kdm_state_t *state, int sample_rate);
 void kdm_destroy(kdm_state_t *state);
 void kdm_process(kdm_state_t *state, int16_t *audio, int frames);
 int kdm_set_param(kdm_state_t *state, const char *key, const char *value);
+/* Follow a tempo: the measured delays are note lengths at KDM_MEASURED_BPM. */
+void kdm_set_tempo(kdm_state_t *state, float bpm);
 int kdm_get_raw(const kdm_state_t *state, const char *key, int *value);
 const char *kdm_time_label_for_raw(int raw);
 int kdm_time_index_from_value(const char *value, int legacy_raw);
 int kdm_delay_frames_for_raw(int raw, int sample_rate);
 int kdm_right_delay_frames(int raw, int mode_raw, int sample_rate);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
