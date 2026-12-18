@@ -7,7 +7,7 @@
     },
     {
       "heading": "Live switches",
-      "body": "Let audio play before enabling DJFX Looper, DJFX Delay, or Back Spin so the model has audio to replay. Toggle the loop or spin switch off to re-arm it. Ko-Da-Ma is silent until SEND is raised. Scatter leaves the first turn of its loop alone."
+      "body": "Let audio play before enabling DJFX Looper, DJFX Delay, or Back Spin so the model has audio to replay. Toggle the loop or spin switch off to re-arm it. Ko-Da-Ma is silent until SEND is raised. Scatter leaves the first turn of its loop alone. Stopper stops the sound and holds it: set HOLD to OFF for a stop that repeats every RATE, and back to ON for one more held stop. Zan-Zou works on stereo sound only."
     },
     {
       "heading": "Model and tempo",

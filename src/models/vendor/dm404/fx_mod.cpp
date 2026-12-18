@@ -324,56 +324,75 @@ class Slicer : public Effect
     }
 };
 
-// 38 To-Gu-Ro: a swirl of filter and amplitude modulation (RATE, DEPTH,
-// RESONANCE), in tempo when SYNC is on.
+// 38 To-Gu-Ro, "coil": the playback speed swings around normal at RATE, by
+// DEPTH, like a record being slowed and let go again. While it runs slow,
+// FLT MOD takes the highs away and AMP MOD the level (Roland's description
+// of the same effect on the GAIA-2).
 class ToGuRo : public Effect
 {
-    Svf        f_[2];
-    Lfo        lfo_;
+    Delay  d_[2]{Delay(8.f), Delay(8.f)};
+    Svf    f_[2];
+    double ph_ = 0.0;
+    Smooth depth_;
 
   public:
     void Init(const Context &c) override
     {
         Effect::Init(c);
         f_[0].Init(c.sr), f_[1].Init(c.sr);
-        lfo_.Init(c.sr);
-        lfo_.SetWaveform(Oscillator::WAVE_SIN);
+        depth_.Init(c.sr, 50.f);
     }
-    void Changed(int) override
+    void Changed(int i) override
     {
-        using namespace fxp::fx38;
-        static const float kBeats[9] = {8.f, 4.f, 2.f, 1.f, 0.5f, 0.25f, 0.125f, 0.0625f, 0.03125f};
-        lfo_.SetFreq(p_[SYNC] ? 1.f / (kBeats[int(N(RATE) * 8.f + 0.5f)] * ctx_->Beat())
-                              : ExpMap(N(RATE), 0.1f, 12.f));
+        depth_.Set(N(fxp::fx38::DEPTH));
+        if(i < 0)
+            depth_.Reset(N(fxp::fx38::DEPTH));
     }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx38;
-        const float m   = lfo_.Process();
-        const float fm  = Has(FLT_MOD) ? N(FLT_MOD) : 0.7f;
-        const float am  = Has(AMP_MOD) ? N(AMP_MOD) : 0.5f;
-        const float fc  = ExpMap(Clamp(0.55f + m * 0.45f * N(DEPTH) * fm, 0.f, 1.f), 120.f, 12000.f);
-        float       x[2] = {l, r};
+        static const float kBeats[9] = {8.f, 4.f, 2.f, 1.f, 0.5f, 0.25f, 0.125f, 0.0625f, 0.03125f};
+        const float rate = p_[SYNC] ? 1.f / (kBeats[int(N(RATE) * 8.f + 0.5f)] * ctx_->Beat())
+                                    : ExpMap(N(RATE), 0.05f, 10.f);
+        ph_ += double(rate) / Sr();
+        if(ph_ >= 1.0)
+            ph_ -= 1.0;
+        // A delay that swells and shrinks once a cycle: the speed heard is
+        // 1 - its slope, so it swings between 1 - DEPTH and 1 + DEPTH.
+        const float kPi   = 3.14159265f;
+        const float swing = std::fmin(depth_.Next() / (kPi * rate), 7.f); // seconds
+        const float depth = swing * kPi * rate;
+        const float speed = 1.f - depth * std::sin(2.f * kPi * float(ph_));
+        const float dly   = swing * Sr() * (0.5f - 0.5f * std::cos(2.f * kPi * float(ph_))) + 2.f;
+        d_[0].Write(l), d_[1].Write(r);
+        float       x[2] = {d_[0].Read(dly), d_[1].Read(dly)};
+        const float slow = Clamp(1.f - speed, 0.f, 1.f);
+        const float fc   = ExpMap(1.f - N(FLT_MOD) * slow, 200.f, 18000.f);
+        const float g    = 1.f - N(AMP_MOD) * slow;
         for(int k = 0; k < 2; k++)
         {
-            f_[k].SetFreq(fc * (k ? 1.1f : 1.f)), f_[k].SetRes(N(RESONANCE) * 0.9f);
+            f_[k].SetFreq(fc), f_[k].SetRes(N(RESONANCE) * 0.8f);
             f_[k].Process(x[k]);
-            x[k] = f_[k].Low();
+            x[k] = f_[k].Low() * g;
         }
-        const float g = 1.f - am * N(DEPTH) * (0.5f - 0.5f * m);
-        l = x[0] * g, r = x[1] * g;
+        l = x[0], r = x[1];
     }
 };
 
-// 24 Stopper: the turntable-stop: once engaged the pitch and cutoff fall
-// over RATE (4/1 - 1/64), then silence; DEPTH how far it falls.
+// 24 Stopper: the turntable stop. The speed and cutoff fall over RATE
+// (4/1 - 1/64), by DEPTH. With HOLD on (the unit's setting) it then stays
+// stopped. With HOLD off it lets go and stops again every RATE; switching
+// HOLD back on starts one more stop and holds it.
 class Stopper : public Effect
 {
     Delay   d_[2]{Delay(4.f), Delay(4.f)};
     double  read_ = 0.0, speed_ = 1.0;
-    size_t  t_    = 0;
+    float   t_    = 0.f;
+    int     hold_ = -1;
     Svf     f_[2];
     Declick dc_;
+
+    void Restart() { t_ = 0.f, read_ = 0.0, speed_ = 1.0; }
 
   public:
     void Init(const Context &c) override
@@ -382,18 +401,25 @@ class Stopper : public Effect
         f_[0].Init(c.sr), f_[1].Init(c.sr);
         dc_.Init(c.sr, 5.f);
     }
-    void Engage() override { t_ = 0, read_ = 0.0, speed_ = 1.0; }
+    void Engage() override { Restart(); }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx24;
         static const float kRate[9] = {16.f, 8.f, 4.f, 2.f, 1.f, 0.5f, 0.25f, 0.125f, 0.0625f};
         const float        len      = kRate[p_[RATE] % 9] * ctx_->Beat() * Sr();
-        // Every RATE period the record is let go and slows down again, as
-        // Downer and To-Gu-Ro repeat theirs.
-        if(float(t_) >= len)
-            t_ = 0, read_ = 0.0, speed_ = 1.0, dc_.Jump();
-        const float        prog     = Clamp(float(t_++) / len, 0.f, 1.f);
-        const float        target   = 1.f - prog * (0.2f + 0.8f * N(DEPTH));
+        const int          hold     = p_[HOLD] != 0;
+        if(hold != hold_)
+        {
+            if(hold_ >= 0)
+                Restart(), dc_.Jump();
+            hold_ = hold;
+        }
+        if(t_ >= len && !hold)
+            Restart(), dc_.Jump();
+        const float prog   = Clamp(t_ / len, 0.f, 1.f);
+        if(t_ < len)
+            t_ += 1.f;
+        const float target = 1.f - prog * (0.2f + 0.8f * N(DEPTH));
         speed_ += (target - speed_) * 0.001;
         // Read slower than we write: the lag grows as the speed falls.
         read_ += 1.0 - speed_;
@@ -404,10 +430,8 @@ class Stopper : public Effect
         // FLT MOD: how far the cutoff follows the speed down; AMP MOD: how
         // far the level does. The last of the stop fades out either way.
         const float slow = 1.f - float(speed_);
-        const float fm   = Has(FLT_MOD) ? N(FLT_MOD) : 1.f;
-        const float am   = Has(AMP_MOD) ? N(AMP_MOD) : 0.f;
-        const float fc   = ExpMap(1.f - fm * slow, 200.f, 18000.f);
-        const float g    = (1.f - am * slow) * float(speed_ > 0.02 ? 1.0 : speed_ * 50.0);
+        const float fc   = ExpMap(1.f - N(FLT_MOD) * slow, 200.f, 18000.f);
+        const float g    = (1.f - N(AMP_MOD) * slow) * float(speed_ > 0.02 ? 1.0 : speed_ * 50.0);
         for(int k = 0; k < 2; k++)
         {
             f_[k].SetFreq(fc), f_[k].SetRes(N(RESONANCE) * 0.8f);

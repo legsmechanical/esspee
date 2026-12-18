@@ -102,12 +102,15 @@ class Isolator : public Effect
     }
 };
 
-// 34 Super Filter: LPF/BPF/HPF, 12 or 24 dB, with an LFO on the cutoff.
+// 34 Super Filter: LPF/BPF/HPF at 12, 24 or 36 dB an octave, FLT GAIN, and
+// an LFO on the cutoff. ATTACK is how fast the cutoff follows the square
+// and saw waves' jumps (Roland's description of the effect on its synths).
 class SuperFilter : public Effect
 {
-    Svf        f_[2][2];
+    Svf        f_[2][3];
     Lfo        lfo_;
     Smooth     cut_, res_;
+    float      mod_ = 0.f;
 
   public:
     void Init(const Context &c) override
@@ -131,10 +134,17 @@ class SuperFilter : public Effect
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx34;
-        const float m   = !Has(MOD_SW) || p_[MOD_SW] ? lfo_.Process() * N(DEPTH) * 0.5f : 0.f;
+        float m = !Has(MOD_SW) || p_[MOD_SW] ? lfo_.Process() * N(DEPTH) * 0.5f : 0.f;
+        const int w = p_[MOD_WAVE] % 5;
+        if(Has(ATTACK) && (w == 1 || w == 3 || w == 4))
+        {
+            const float tau = ExpMap(1.f - N(ATTACK), 0.0005f, 0.2f);
+            mod_ += (m - mod_) * (1.f - std::exp(-1.f / (tau * Sr())));
+            m = mod_;
+        }
         const float c   = ExpMap(Clamp(cut_.Next() + m, 0.f, 1.f), 20.f, 18000.f);
         const float q   = res_.Next() * 0.95f;
-        const int   pol = p_[FLT_SLOPE] ? 2 : 1;
+        const int   pol = 1 + (p_[FLT_SLOPE] < 0 ? 0 : p_[FLT_SLOPE] > 2 ? 2 : p_[FLT_SLOPE]);
         float       x[2] = {l, r};
         for(int k = 0; k < 2; k++)
             for(int s = 0; s < pol; s++)
@@ -145,7 +155,7 @@ class SuperFilter : public Effect
                        : p_[FLT_TYPE] == 1 ? f_[k][s].Band()
                                            : f_[k][s].High();
             }
-        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
+        const float lv = (Has(LEVEL) ? Level(LEVEL) : 1.f) * DbToGain(Clamp(float(p_[FLT_GAIN]), 0.f, 12.f));
         l = x[0] * lv, r = x[1] * lv;
     }
 };

@@ -1,3 +1,28 @@
+# Esspee v0.8.1
+
+- Stopper holds its stop, as the unit does: the sound slows over RATE and
+  stays stopped. HOLD (the unit's hidden switch, here a sixth control, ON as
+  on the unit) set to OFF repeats the stop every RATE as before; back to ON
+  starts a new stop.
+- To-Gu-Ro changes the playback speed, swinging it around normal at RATE by
+  DEPTH, with FLT MOD and AMP MOD following the speed. It was a filter and
+  level wobble without any speed change.
+- Zan-Zou delays the side signal (left minus right), so mono sound passes
+  untouched as the manual says, with its own taps, pans, feedback and
+  damping; the unit's second, mid delay is there at its level of 0.
+- WrmSaturator follows the unit's own chain: lows cut before the drive
+  stage and put back after it by EQ LOW, a high cut ahead of it, and the
+  unit's SENSE and POST GAIN around it. EQ LOW and EQ HIGH sit at the unit's
+  frequencies (200 Hz and 3.8 kHz).
+- Super Filter has the -36 dB slope, FLT GAIN and ATTACK of the unit's
+  hidden settings.
+- 404 VinylSim adds the once-a-turn scratch of the unit's DISC TYPE (LP).
+- Isolator shows dB, -INF to +12, as the unit does.
+- COMPRESSOR 2 no longer clips at TONE -100; Resonator tops out 3 dB under
+  full scale; its LOW CUT reads the right list.
+- Checked against Roland's documents and left as they were: Tape Echo's
+  heads at 1 : 2 : 3, 404 VinylSim without a compressor.
+
 # Esspee v0.8.0
 
 - Every effect has the six controls of the SP-404MKII's own panel, in its

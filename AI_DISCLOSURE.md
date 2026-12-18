@@ -48,3 +48,8 @@ Esspee's own hardware measurements. Claude wrote the pitch tracker and
 formant-preserving shifter (`voice.h`) and the new Auto Pitch, Harmony,
 Vocoder and SBF models from those descriptions; they are original code and
 approximations. The Slicer's patterns were re-read from the 0.4 measurements.
+
+For Esspee v0.8.1, Claude rewrote Stopper, To-Gu-Ro, Zan-Zou, WrmSaturator
+and Super Filter from the same two sources: the structure the unit's
+parameters and their set values imply, and Roland's descriptions of the same
+effects on other products. They remain approximations.

@@ -294,44 +294,56 @@ class SxDelay : public Effect
     }
 };
 
-// 33 Zan-Zou: two multi-tap delays (main and sub), each with four taps
-// panned across the field: afterimages.
+// 33 Zan-Zou, "afterimage": a multi-tap delay of the side signal (left minus
+// right, the manual's "negative phase of the sound", so mono input passes
+// untouched) and a second one of the mid signal, which the unit keeps at
+// level 0. Each has 2-4 taps with their own pans, feedback and damping.
 class ZanZou : public Effect
 {
-    Delay   d_{6.f};
-    Biquad2 damp_;
-    float   fbk_ = 0.f;
+    Delay   ds_{6.f}, dm_{6.f};
+    Biquad2 damp_s_, damp_m_;
 
   public:
     void Changed(int) override
     {
         using namespace fxp::fx33;
-        damp_.Set(Biquad::LowPass, Sr(), DampHz(p_[HF_DAMP]), 0.7071f);
+        damp_s_.Set(Biquad::LowPass, Sr(), DampHz(p_[HF_DAMP]), 0.7071f);
+        damp_m_.Set(Biquad::LowPass, Sr(), DampHz(p_[M_HF_DAMP]), 0.7071f);
     }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx33;
         const float beat = ctx_->Beat() * Sr();
-        const float t    = p_[SYNC] ? kSyncBeats[int(N(TIME) * 15.f + 0.5f)] * beat
+        const float ts   = p_[SYNC] ? kSyncBeats[int(N(TIME) * 15.f + 0.5f)] * beat
                                     : (20.f + N(TIME) * 480.f) * 0.001f * Sr();
-        const float tm = p_[M_D_SYNC] ? kSyncBeats[p_[M_D_TIME] & 15] * beat : t * 1.5f;
-        const float pans[8] = {N(S_D_PAN1), N(S_D_PAN2), N(S_D_PAN3), N(S_D_PAN4),
-                               N(M_D_PAN1), N(M_D_PAN2), N(M_D_PAN3), N(M_D_PAN4)};
-        const int   taps = 2 + Clamp(float(p_[MODE]), 0.f, 2.f);
+        const float tm   = p_[M_D_SYNC] ? kSyncBeats[int(N(M_D_TIME) * 15.f + 0.5f)] * beat
+                                        : TimeMs(N(M_D_TIME)) * 0.001f * Sr();
+        const float pans[2][4] = {{N(S_D_PAN1), N(S_D_PAN2), N(S_D_PAN3), N(S_D_PAN4)},
+                                  {N(M_D_PAN1), N(M_D_PAN2), N(M_D_PAN3), N(M_D_PAN4)}};
+        const int   taps[2]    = {2 + int(Clamp(float(p_[MODE]), 0.f, 2.f)), 2 + int(Clamp(float(p_[M_D_MODE]), 0.f, 2.f))};
+        const float time[2]    = {ts, tm};
+        const float level[2]   = {Level(LEVEL), Has(M_D_LEVEL) ? Level(M_D_LEVEL) : 0.f};
+        Delay      *line[2]    = {&ds_, &dm_};
         float       wl = 0.f, wr = 0.f;
-        for(int k = 0; k < 8; k++)
+        for(int g = 0; g < 2; g++)
         {
-            if((k & 3) >= taps)
+            if(level[g] <= 0.f)
                 continue;
-            const float x   = d_.Read((k < 4 ? t : tm) * float((k & 3) + 1) * 0.25f + 1.f);
-            const float g   = (k < 4 ? Level(LEVEL) * 4.f / float(taps) : (Has(M_D_LEVEL) ? Level(M_D_LEVEL) * 0.6f : 0.f)) * 0.45f;
-            const float pan = (pans[0] + pans[1] + pans[2] + pans[3] == 0.f) ? (k & 3) / float(taps - 1) : pans[k];
-            wl += x * g * std::sqrt(1.f - pan);
-            wr += x * g * std::sqrt(pan);
+            // The taps divide the delay time evenly; the last one is TIME.
+            const float gain = level[g] * 1.8f / float(taps[g]);
+            for(int k = 0; k < taps[g]; k++)
+            {
+                const float x = line[g]->Read(time[g] * float(k + 1) / float(taps[g]) + 1.f);
+                wl += x * gain * std::sqrt(1.f - pans[g][k]);
+                wr += x * gain * std::sqrt(pans[g][k]);
+            }
         }
-        float fl = d_.Read(t) * N(FEEDBACK) * 0.95f, fr = fl;
-        damp_.Process(fl, fr);
-        d_.Write((l + r) * 0.5f + fl);
+        float fs = ds_.Read(ts) * N(FEEDBACK) * 0.95f, fs2 = fs;
+        damp_s_.Process(fs, fs2);
+        ds_.Write((l - r) * 0.5f + fs);
+        float fm = dm_.Read(tm) * N(M_D_FBK) * 0.95f, fm2 = fm;
+        damp_m_.Process(fm, fm2);
+        dm_.Write((l + r) * 0.5f + fm);
         l += wl, r += wr;
     }
 };

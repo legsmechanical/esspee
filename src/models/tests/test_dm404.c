@@ -101,7 +101,7 @@ static void check_rate(audio_fx_init_v2_fn init, int rate)
     // State saved before the current control layout keeps its effect only.
     void *older = api->create_instance(NULL, "{\"effect\":\"Isolator\",\"control_1\":123}");
     assert(older);
-    check_value(api, older, "control_1", "51");
+    check_value(api, older, "control_1", "26");
     api->destroy_instance(older);
     assert(instance && second);
     check_value(api, second, "effect_name", "Isolator");

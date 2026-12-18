@@ -108,7 +108,7 @@ class Resonator : public Effect
                 c_[k][v].Tune(Sr(), MidiHz(float(p_[ROOT] + ch.semi[v]) + (k ? 0.05f : 0.f)));
                 c_[k][v].damp.Set(Biquad::LowPass, Sr(), ExpMap(N(BRIGHT), 800.f, 16000.f), 0.6f);
             }
-        lowcut_.Set(Biquad::HighPass, Sr(), p_[LOW_CUT_F] ? ExpMap(N(LOW_CUT_F), 20.f, 800.f) : 20.f,
+        lowcut_.Set(Biquad::HighPass, Sr(), Pick(kLowCutHz, p_[LOW_CUT_F]),
                     0.7071f);
     }
     void Process(float &l, float &r) override
@@ -132,7 +132,7 @@ class Resonator : public Effect
             wr += c_[1][v].Process(r * g) * std::sqrt(pan) * 1.414f;
         }
         lowcut_.Process(wl, wr);
-        wl = SoftClip(wl), wr = SoftClip(wr);
+        wl = SoftClip(wl) * 0.7f, wr = SoftClip(wr) * 0.7f; // tops out 3 dB under full scale
         // BALANCE is not among what the firmware sends: mostly wet, as the
         // unit's resonator rings over the dry sound.
         const float bal = Has(BALANCE) ? N(BALANCE) : 0.85f;

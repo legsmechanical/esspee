@@ -112,12 +112,39 @@ class Drive : public Effect
     }
 };
 
-// 11 WrmSaturator: warm, asymmetric saturation. DRIVE 0-48 dB, EQ LOW and
-// EQ HIGH 0-48 = -24..+24 dB after it.
+// 11 WrmSaturator. The unit's own chain, from its parameters: a low shelf
+// and a high cut ahead of the drive stage, one more filter (off as set),
+// SENSE and DRIVE into the saturation, POST GAIN, then three filters after
+// it, of which the panel's EQ LOW and EQ HIGH are the gains of the first
+// two. As set, the lows are cut 14 dB before the drive and EQ LOW puts
+// them back after it, so the bass does not swamp the saturation.
 class WrmSaturator : public Effect
 {
-    Biquad2 pre_, lo_, hi_;
+    Biquad2 plo_, phi_[2], pre1_, pst_[3];
     DcBlock dc_[2];
+
+    static float Hz(float n) { return 20.f * std::pow(800.f, n); } // 20 Hz - 16 kHz
+    void         Set(Biquad2 &b, int type, float hz, float db, float q, bool third)
+    {
+        switch(type)
+        {
+            case 1: b.Set(Biquad::LowPass, Sr(), hz, 0.7071f); break;
+            case 2: b.Set(Biquad::HighPass, Sr(), hz, 0.7071f); break;
+            case 3:
+                if(third)
+                    b.Set(Biquad::BandPass, Sr(), hz, q);
+                else
+                    b.Set(Biquad::LowShelf, Sr(), hz, 0.7f, db);
+                break;
+            case 4:
+                if(third)
+                    b.Set(Biquad::Peak, Sr(), hz, q, db);
+                else
+                    b.Set(Biquad::HighShelf, Sr(), hz, 0.7f, db);
+                break;
+            default: b.Set(Biquad::Peak, Sr(), 1000.f, 1.f, 0.f); // THRU
+        }
+    }
 
   public:
     void Init(const Context &c) override
@@ -128,25 +155,38 @@ class WrmSaturator : public Effect
     void Changed(int) override
     {
         using namespace fxp::fx11;
-        pre_.Set(Biquad::HighPass, Sr(), 30.f, 0.7071f);
-        lo_.Set(Biquad::LowShelf, Sr(), 200.f, 0.7f, float(p_[EQ_LOW] - 24));
-        hi_.Set(Biquad::HighShelf, Sr(), 4000.f, 0.7f, float(p_[EQ_HIGH] - 24));
+        plo_.Set(Biquad::LowShelf, Sr(), Hz(N(LOW_FREQ)), 0.7f, Has(LOW_GAIN) ? float(p_[LOW_GAIN] - 24) : 0.f);
+        for(int s = 0; s < 2; s++)
+            Set(phi_[s], Has(HI_SLOPE) && p_[HI_SLOPE] > s ? 1 : 0, Hz(N(HI_FREQ)), 0.f, 0.7f, false);
+        Set(pre1_, p_[PRE1_TYPE], Hz(N(PRE1_FREQ)), float(p_[PRE1_GAIN] - 24), 0.7f, false);
+        Set(pst_[0], Has(PST1_TYPE) ? p_[PST1_TYPE] : 3, Hz(Has(PST1_FREQ) ? N(PST1_FREQ) : 0.345f),
+            float(p_[EQ_LOW] - 24), 0.7f, false);
+        Set(pst_[1], Has(PST2_TYPE) ? p_[PST2_TYPE] : 4, Hz(Has(PST2_FREQ) ? N(PST2_FREQ) : 0.784f),
+            float(p_[EQ_HIGH] - 24), 0.7f, false);
+        Set(pst_[2], p_[PST3_TYPE], Hz(N(PST3_FREQ)), float(p_[PST3_GAIN] - 24),
+            Clamp(float(p_[PST3_Q]) * 0.1f, 0.5f, 16.f), true);
     }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx11;
-        const float g    = DbToGain(float(p_[DRIVE]));
-        const float comp = 1.f / std::sqrt(g);
+        // SENSE -60..0 dB and DRIVE 0..48 dB into the stage, POST GAIN
+        // -48..+12 dB out of it.
+        // Where the unit's stage saturates is not known: here at half of
+        // full scale, which keeps DRIVE 48 at LEVEL 100 inside the output.
+        const float g    = DbToGain(float(Has(SENSE) ? p_[SENSE] - 60 : -40) + float(p_[DRIVE])) * 2.f;
+        const float post = DbToGain(float(Has(POST_GAIN) ? p_[POST_GAIN] - 48 : 9));
         float       x[2] = {l, r};
-        pre_.Process(x[0], x[1]);
+        plo_.Process(x[0], x[1]);
+        phi_[0].Process(x[0], x[1]), phi_[1].Process(x[0], x[1]);
+        pre1_.Process(x[0], x[1]);
         for(int k = 0; k < 2; k++)
         {
             const float y = x[k] * g;
             // Asymmetric: the positive side saturates a little harder.
-            x[k] = dc_[k].Process(y > 0 ? SoftClip(y * 1.1f) / 1.1f : SoftClip(y * 0.9f) / 0.9f) * comp;
+            x[k] = dc_[k].Process(y > 0 ? SoftClip(y * 1.1f) / 1.1f : SoftClip(y * 0.9f) / 0.9f) * post * 0.5f;
         }
-        lo_.Process(x[0], x[1]);
-        hi_.Process(x[0], x[1]);
+        for(auto &f : pst_)
+            f.Process(x[0], x[1]);
         const float lv  = Has(LEVEL) ? Level(LEVEL) : 1.f;
         const float bal = Has(BALANCE) ? N(BALANCE) : 1.f;
         l = Mix(l, x[0] * lv, bal), r = Mix(r, x[1] * lv, bal);
@@ -257,7 +297,13 @@ class Comp : public Effect
         c_[0].Process(key);
         l = c_[0].Apply(l), r = c_[0].Apply(r);
         if(two_)
+        {
+            // The tilt's boost comes off the level, so neither end of TONE
+            // runs hotter than the center.
+            const float trim = DbToGain(-std::fabs(N(fxp::fx29::TONE) - 0.5f) * 18.f);
             lo_.Process(l, r), hi_.Process(l, r);
+            l *= trim, r *= trim;
+        }
         if(Has(LEVEL))
             l *= Level(LEVEL), r *= Level(LEVEL);
     }
@@ -270,6 +316,7 @@ class Vinyl404 : public Effect
     Wobble  wob_;
     Surface surf_;
     Biquad2 bw_lo_, bw_hi_;
+    float   turn_ = 0.f, tick_ = 0.f;
 
   public:
     void Init(const Context &c) override
@@ -294,6 +341,14 @@ class Vinyl404 : public Effect
         bw_lo_.Process(wl, wr);
         bw_hi_.Process(wl, wr);
         surf_.Add(wl, wr, N(NOISE), N(NOISE) * 0.5f);
+        // DISC TYPE: a scratch that comes round once a turn, at 33 1/3 (LP),
+        // 45 (EP) or 78 rpm (SP).
+        static const float kTurn[3] = {1.8f, 1.3333f, 0.7692f};
+        turn_ += 1.f / (kTurn[p_[DISC_TYPE] < 0 ? 0 : p_[DISC_TYPE] > 2 ? 2 : p_[DISC_TYPE]] * Sr());
+        if(turn_ >= 1.f)
+            turn_ -= 1.f, tick_ = 0.05f * N(NOISE);
+        wl += tick_, wr += tick_;
+        tick_ *= -0.7f;
         const float bal = Has(BALANCE) ? N(BALANCE) : 1.f;
         l = Mix(l, wl, bal), r = Mix(r, wr, bal);
     }
