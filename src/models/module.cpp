@@ -17,7 +17,7 @@ constexpr int kControls = 8;
 constexpr int kFadeFrames = 128;
 // Saved state names its control layout; state without one predates these
 // controls and keeps only its effect.
-constexpr int kLayout = 3;
+constexpr int kLayout = 4;
 constexpr const char *kControlKeys[kControls] = {
     "control_1", "control_2", "control_3", "control_4",
     "control_5", "control_6", "control_7", "control_8"
@@ -36,6 +36,7 @@ struct Control {
     int rlo, rhi; // raw range it covers
     const char *const *labels;
     int initial; // shown value
+    const char *unit = nullptr; // shown after a number
 };
 
 template <size_t n>
@@ -53,9 +54,18 @@ constexpr Control Sync(const char *name, int offset, int time, const char *const
 {
     return {name, kSync, offset, time, 0, int(n) - 1, 0, 255, labels, initial};
 }
+// A free TIME that reads in its own unit: a list spread over the raw range.
+template <size_t n>
+constexpr Control FreeList(const char *name, int offset, int link, const char *const (&labels)[n], int initial)
+{
+    return {name, kFree, offset, link, 0, int(n) - 1, 0, 255, labels, initial};
+}
 #define PCT(name, offset, initial) Control{name, kLinear, offset, 0, 0, 100, 0, 255, nullptr, initial}
 #define BIP(name, offset, initial) Control{name, kLinear, offset, 0, -100, 100, 0, 255, nullptr, initial}
-#define FBK(name, offset, initial) Control{name, kLinear, offset, 0, 0, 99, 0, 255, nullptr, initial}
+#define FBK(name, offset, initial) Control{name, kLinear, offset, 0, 0, 99, 0, 255, nullptr, initial, "%"}
+#define INTU(name, offset, lo, hi, rlo, rhi, unit, initial) \
+    Control{name, kLinear, offset, 0, lo, hi, rlo, rhi, nullptr, initial, unit}
+#define FREEL(name, offset, link, labels, initial) FreeList(name, offset, link, labels, initial)
 #define INT(name, offset, lo, hi, rlo, rhi, initial) \
     Control{name, kLinear, offset, 0, lo, hi, rlo, rhi, nullptr, initial}
 #define FREE(name, offset, link, initial) Control{name, kFree, offset, link, 0, 100, 0, 255, nullptr, initial}
@@ -286,8 +296,9 @@ public:
                         result.append("%s\"%s\"", j > p.lo ? "," : "", p.labels[j]);
                     result.append("]}");
                 } else
-                    result.append("\"type\":\"int\",\"min\":%d,\"max\":%d,\"default\":%d,\"step\":1}",
-                                  p.lo, p.hi, p.initial);
+                    result.append("\"type\":\"int\",\"min\":%d,\"max\":%d,\"default\":%d,\"step\":1%s%s%s}",
+                                  p.lo, p.hi, p.initial, p.unit ? ",\"unit\":\"" : "", p.unit ? p.unit : "",
+                                  p.unit ? "\"" : "");
             }
             result.append("]");
         } else if (std::strcmp(key, "ui_hierarchy") == 0) {

@@ -97,7 +97,7 @@ static void check_rate(audio_fx_init_v2_fn init, int rate)
     const audio_fx_api_v2_t *api = init(&host);
     assert(api && api->api_version == AUDIO_FX_API_VERSION_2);
     void *instance = api->create_instance(NULL, NULL);
-    void *second = api->create_instance(NULL, "{\"effect\":\"Isolator\",\"layout\":3,\"control_1\":23}");
+    void *second = api->create_instance(NULL, "{\"effect\":\"Isolator\",\"layout\":4,\"control_1\":23}");
     // State saved before the current control layout keeps its effect only.
     void *older = api->create_instance(NULL, "{\"effect\":\"Isolator\",\"control_1\":123}");
     assert(older);

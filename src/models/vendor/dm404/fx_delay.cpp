@@ -22,11 +22,10 @@ float DampHz(int i)
 }
 
 
-// TIME 0-255 in milliseconds: 10-800 ms on a square law (the firmware shows
-// 10 / 211 / 800 at 0 / 132 / 255).
+// TIME 0-255 in milliseconds, 10-800 ms on the unit's own scale.
 float TimeMs(float n)
 {
-    return 10.f + 790.f * n * n;
+    return ScaleAt(kDelayMs, int(n * 255.f + 0.5f), false);
 }
 
 // A stereo feedback delay with damping in the loop.

@@ -1,3 +1,16 @@
+# Esspee v0.8.2
+
+- Controls read in the unit's own units: Filter+Drive CUTOFF and LOW FREQ
+  and Crusher FILTER in Hz, SBF GAIN in dB, delay TIME in ms (TimeCtrlDly,
+  Tape Echo, DJFX Delay), Chorus RATE and DJFX LENGTH in seconds, and
+  BALANCE as dry-wet (100-0 to 0-100).
+- Gains show dB, feedback %, PRE DELAY ms, Chromatic PS pitch semitones,
+  Cassette Sim AGE years, and the frequency lists Hz.
+- Delay TIME follows the unit's millisecond scale; it ran up to 20 ms off
+  in the middle of the range.
+- Settings saved by earlier versions keep their effect; its controls start
+  from the start values.
+
 # Esspee v0.8.1
 
 - Stopper holds its stop, as the unit does: the sound slows over RATE and
