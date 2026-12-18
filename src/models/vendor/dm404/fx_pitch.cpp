@@ -1,6 +1,7 @@
 // Pitch and resonance: Resonator, Hyper-Reso, Chromatic PS, Auto Pitch,
 // Harmony, Vocoder, Sub Sonic.
 #include "fx_all.h"
+#include "voice.h"
 
 namespace sp404fx {
 
@@ -207,8 +208,8 @@ class ChromaticPs : public Effect
     void Changed(int) override
     {
         using namespace fxp::fx22;
-        ps_[0].SetTransposition(float(p_[PITCH1] - 24) + (N(FINE1) - 0.5f));
-        ps_[1].SetTransposition(float(p_[PITCH2] - 24) + (N(FINE2) - 0.5f));
+        ps_[0].SetTransposition(float(p_[PITCH1] - 24) + (Has(FINE1) ? float(p_[FINE1] - 100) * 0.01f : 0.f));
+        ps_[1].SetTransposition(float(p_[PITCH2] - 24) + (Has(FINE2) ? float(p_[FINE2] - 100) * 0.01f : 0.f));
         lo_.Set(Biquad::LowShelf, Sr(), 250.f, 0.7f, EqDb(EQ_LOW));
         hi_.Set(Biquad::HighShelf, Sr(), 4000.f, 0.7f, EqDb(EQ_HIGH));
     }
@@ -227,83 +228,159 @@ class ChromaticPs : public Effect
     }
 };
 
-// 27 Auto Pitch and 43 Harmony (input FX): a shifted voice. Real pitch
-// correction is beyond this stand-in; PITCH shifts, ROBOT flattens by
-// ring-locking, HARMONY adds the interval on top of the dry voice.
+// 27 Auto Pitch and 43 Harmony (input FX), on the pitch tracker and
+// formant-keeping shifter in voice.h. PITCH moves the voice an octave either
+// way and FORMANT its character (- deeper, + lighter). AT PITCH pulls the
+// sung note toward the nearest note of KEY (a major key, or every semitone
+// on CHROMA): 0 leaves it alone, 100 snaps. ROBOT holds one note, KEY's own
+// (C on CHROMA). HARMONY adds voices at the intervals Roland lists for the
+// same effect on the E-4, fitted to KEY.
 class Voice : public Effect
 {
-    PitchShifter ps_[2];
-    bool         harmony_;
+    VoiceAnalysis an_;
+    VoiceShifter  lead_, harm_[3];
+    float         corr_ = 1.f; // correction ratio, smoothed
+    bool          harmony_;
+
+    static float Bip(float n) { return (n - 0.5f) * 2.f; }
 
   public:
     explicit Voice(bool harmony) : harmony_(harmony) {}
     void Init(const Context &c) override
     {
         Effect::Init(c);
-        ps_[0].Init(c.sr), ps_[1].Init(c.sr);
-    }
-    void Changed(int) override
-    {
-        using namespace fxp::fx43;
-        static const float kIv[8] = {3, 4, 5, 7, 8, 9, 12, -12};
-        const float        semi   = harmony_ ? kIv[p_[HARMONY] & 7] : (N(fxp::fx27::PITCH) - 0.5f) * 24.f;
-        ps_[0].SetTransposition(semi), ps_[1].SetTransposition(semi);
+        an_.Init(c.sr), lead_.Init(c.sr);
+        for(auto &h : harm_)
+            h.Init(c.sr);
     }
     void Process(float &l, float &r) override
     {
-        const float wl = ps_[0].Process(l), wr = ps_[1].Process(r);
-        const float bal = N(harmony_ ? int(fxp::fx43::BALANCE) : int(fxp::fx27::BALANCE));
-        if(harmony_)
-            l += wl * bal, r += wr * bal;
+        using namespace fxp::fx43; // PITCH, FORMANT, BALANCE, AT_PITCH, KEY as fx27
+        const float in = (l + r) * 0.5f;
+        an_.Write(in);
+        const float shift   = std::exp2(Bip(N(PITCH)));
+        const float formant = std::exp2(Bip(N(FORMANT)) * 0.75f);
+        const float at      = N(AT_PITCH);
+        const int   key     = p_[KEY] < 0 ? 0 : p_[KEY] > 12 ? 0 : p_[KEY];
+        const float hz      = an_.Hz();
+        // Pitch correction: part of the way to the nearest allowed note, and
+        // quicker the higher AT PITCH is, which is the hard-tuned warble.
+        float want = 1.f;
+        if(hz > 0.f && at > 0.f)
+            want = std::pow(SnapHz(hz, key) / hz, at);
+        corr_ += (want - corr_) * (0.0005f + 0.02f * at * at);
+        const bool robot = !harmony_ && p_[fxp::fx27::ROBOT] != 0;
+        float      wet;
+        if(robot)
+        {
+            // KEY's root between A2 and Ab3 (CHROMA: C3), moved by PITCH.
+            const int   semi = key ? key - 1 : 3;
+            const float note = 110.f * std::exp2(float(semi) / 12.f);
+            wet = lead_.ProcessAtHz(an_, note * shift, formant);
+        }
         else
-            l = Mix(l, wl, bal), r = Mix(r, wr, bal);
+            wet = lead_.Process(an_, corr_ * shift, formant);
+        float wl = wet, wr = wet;
+        if(harmony_)
+        {
+            static const int   kIv[10][3] = {{0, 0, 0},  {7, 0, 0},  {12, 0, 0},  {12, -12, 0}, {12, -12, 7},
+                                             {4, 0, 0},  {4, 7, 0},  {4, -5, 0},  {4, 7, 11},   {4, 7, -1}};
+            static const float kPan[3]    = {0.25f, 0.75f, 0.5f};
+            const int          h          = p_[HARMONY] < 0 ? 0 : p_[HARMONY] > 9 ? 9 : p_[HARMONY];
+            const float        base       = hz * corr_ * shift;
+            // Three added voices are no louder together than one.
+            const float        each       = 0.7f / std::sqrt(float((kIv[h][0] != 0) + (kIv[h][1] != 0) + (kIv[h][2] != 0)) + 1e-9f);
+            for(int v = 0; v < 3; v++)
+            {
+                const int iv = kIv[h][v];
+                if(!iv)
+                    continue;
+                float y;
+                if(hz > 0.f && key && iv % 12)
+                    // In a key the interval takes the scale's own size: a
+                    // third is major or minor as the note under it asks.
+                    y = harm_[v].ProcessAtHz(an_, SnapHz(base * std::exp2((float(iv) - 0.2f) / 12.f), key), formant);
+                else
+                    y = harm_[v].Process(an_, corr_ * shift * std::exp2(float(iv) / 12.f), formant);
+                wl += y * each * (1.f - kPan[v]) * 2.f, wr += y * each * kPan[v] * 2.f;
+            }
+        }
+        const float bal = N(BALANCE);
+        l = Mix(l, wl, bal), r = Mix(r, wr, bal);
     }
 };
 
-// 42 Vocoder (input FX): the input's spectrum shapes a chord of saws on
-// NOTE; 12 bands.
+// 42 Vocoder (input FX): the input's spectrum shapes saws; 12 bands. NOTE
+// is a step of SCALE (1 its root, in the octave of C3), CHORD stacks more
+// steps of the scale on it, FORMANT slides the bands the saws are heard
+// through, TONE tilts the result.
 class Vocoder : public Effect
 {
     static constexpr int kBands = 12;
     Biquad               mod_[kBands], car_[kBands];
     float                env_[kBands] = {};
-    Oscillator           saw_[3];
+    Oscillator           saw_[4];
+    Biquad2              lo_, hi_;
+    int                  voices_ = 1;
+
+    // Semitones of scale step `d` (0 the root, negative below it).
+    static int Step(int d, bool minor)
+    {
+        static const int kMaj[7] = {0, 2, 4, 5, 7, 9, 11}, kMin[7] = {0, 2, 3, 5, 7, 8, 10};
+        const int        oct = d >= 0 ? d / 7 : -((6 - d) / 7), deg = d - oct * 7;
+        return oct * 12 + (minor ? kMin[deg] : kMaj[deg]);
+    }
 
   public:
     void Init(const Context &c) override
     {
         Effect::Init(c);
-        for(int b = 0; b < kBands; b++)
-        {
-            const float f = ExpMap(b / float(kBands - 1), 120.f, 7000.f);
-            mod_[b].Set(Biquad::BandPass, c.sr, f, 5.f);
-            car_[b].Set(Biquad::BandPass, c.sr, f, 5.f);
-        }
         for(auto &s : saw_)
             s.Init(c.sr), s.SetWaveform(Oscillator::WAVE_POLYBLEP_SAW), s.SetAmp(0.3f);
     }
     void Changed(int) override
     {
         using namespace fxp::fx42;
-        const int *ch = kChords[p_[CHORD] & 7];
-        for(int v = 0; v < 3; v++)
-            saw_[v].SetFreq(MidiHz(float(36 + p_[NOTE] % 48 + ch[v])));
+        const float slide = std::exp2((N(FORMANT) - 0.5f) * 1.5f);
+        for(int b = 0; b < kBands; b++)
+        {
+            const float f = ExpMap(b / float(kBands - 1), 120.f, 7000.f);
+            mod_[b].Set(Biquad::BandPass, Sr(), f, 5.f);
+            car_[b].Set(Biquad::BandPass, Sr(), Clamp(f * slide, 60.f, 0.45f * Sr()), 5.f);
+        }
+        // CHORD in scale steps above (or below) NOTE.
+        static const int kSteps[10][4] = {{0, 0, 0, 0},  {0, 4, 0, 0},  {0, 7, 0, 0},  {0, 7, -7, 0}, {0, 7, -7, 4},
+                                          {0, 2, 0, 0},  {0, 2, 4, 0},  {0, 2, -3, 0}, {0, 2, 4, 6},  {0, 2, 4, -1}};
+        static const int kCount[10]    = {1, 2, 2, 3, 4, 2, 3, 3, 4, 4};
+        const int        ch            = p_[CHORD] < 0 ? 0 : p_[CHORD] > 9 ? 9 : p_[CHORD];
+        const int        sc            = p_[SCALE] < 0 ? 0 : p_[SCALE] > 23 ? 23 : p_[SCALE];
+        const int        note          = (p_[NOTE] < 0 ? 0 : p_[NOTE] > 34 ? 34 : p_[NOTE]) - 17;
+        voices_                        = kCount[ch];
+        for(int v = 0; v < 4; v++)
+            saw_[v].SetFreq(MidiHz(float(48 + sc % 12 + Step(note + kSteps[ch][v], sc >= 12))));
+        const float t = (N(TONE) - 0.5f) * 2.f;
+        lo_.Set(Biquad::LowShelf, Sr(), 300.f, 0.7f, -t * 9.f);
+        hi_.Set(Biquad::HighShelf, Sr(), 3000.f, 0.7f, t * 9.f);
     }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx42;
         const float in  = (l + r) * 0.5f;
-        const float car = saw_[0].Process() + saw_[1].Process() + saw_[2].Process();
-        float       out = 0.f;
+        float       car = 0.f;
+        for(int v = 0; v < voices_; v++)
+            car += saw_[v].Process();
+        car *= 1.7f / std::sqrt(float(voices_) + 2.f);
+        float out = 0.f;
         for(int b = 0; b < kBands; b++)
         {
             const float m = std::fabs(mod_[b].Process(in));
             env_[b] += (m > env_[b] ? 0.02f : 0.002f) * (m - env_[b]);
             out += car_[b].Process(car) * env_[b] * 9.f;
         }
-        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
-        l = Mix(l, out * lv, Has(BALANCE) ? N(BALANCE) : 1.f);
-        r = Mix(r, out * lv, Has(BALANCE) ? N(BALANCE) : 1.f);
+        float wl = out, wr = out;
+        lo_.Process(wl, wr), hi_.Process(wl, wr);
+        const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f, bal = Has(BALANCE) ? N(BALANCE) : 1.f;
+        l = Mix(l, wl * lv, bal), r = Mix(r, wr * lv, bal);
     }
 };
 

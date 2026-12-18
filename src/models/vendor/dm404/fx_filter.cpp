@@ -63,11 +63,10 @@ class Isolator : public Effect
     Biquad lo_[2][2], hi_[2][2]; // 4th-order Linkwitz-Riley splits
     Smooth g_[3];
 
-    static float Gain(float n)
+    // The unit's own scale (kIsoDb).
+    float Gain(int i) const
     {
-        if(n <= 0.5f)
-            return n < 0.004f ? 0.f : std::pow(n * 2.f, 2.5f);
-        return DbToGain((n - 0.5f) * 24.f);
+        return p_[i] > 0 ? DbToGain(ScaleAt(kIsoDb, p_[i], false)) : 0.f;
     }
 
   public:
@@ -86,7 +85,7 @@ class Isolator : public Effect
     void Changed(int) override
     {
         using namespace fxp::fx03;
-        g_[0].Set(Gain(N(LOW))), g_[1].Set(Gain(N(MID))), g_[2].Set(Gain(N(HIGH)));
+        g_[0].Set(Gain(LOW)), g_[1].Set(Gain(MID)), g_[2].Set(Gain(HIGH));
     }
     void Process(float &l, float &r) override
     {
@@ -160,11 +159,13 @@ class Equalizer : public Effect
     void Changed(int) override
     {
         using namespace fxp::fx19;
+        // MID Q and MID2 Q: 0.5, 1, 2, 4, 8.
+        static const float kQ[5] = {0.5f, 1.f, 2.f, 4.f, 8.f};
         b_[0].Set(Biquad::LowShelf, Sr(), Pick(kEqLowHz, p_[LOW_FREQ]), 0.7f, EqDb(LOW_GAIN));
         b_[1].Set(Biquad::Peak, Sr(), Pick(kMidHz, p_[MID_FREQ]),
-                  0.5f + N(MID_Q, 255) * 8.f, EqDb(MID_GAIN));
-        b_[2].Set(Biquad::Peak, Sr(), ExpMap(N(MID2_FREQ), 200.f, 8000.f),
-                  0.5f + N(MID2_Q, 255) * 8.f, EqDb(MID2_GAIN));
+                  kQ[p_[MID_Q] < 0 ? 0 : p_[MID_Q] > 4 ? 4 : p_[MID_Q]], EqDb(MID_GAIN));
+        b_[2].Set(Biquad::Peak, Sr(), Pick(kMidHz, p_[MID2_FREQ]),
+                  kQ[p_[MID2_Q] < 0 ? 0 : p_[MID2_Q] > 4 ? 4 : p_[MID2_Q]], Has(MID2_GAIN) ? EqDb(MID2_GAIN) : 0.f);
         b_[3].Set(Biquad::HighShelf, Sr(), Pick(kEqHighHz, p_[HIGH_FREQ]), 0.7f,
                   EqDb(HIGH_GAIN));
     }
@@ -199,7 +200,7 @@ class Wah : public Effect
     void Changed(int) override
     {
         using namespace fxp::fx17;
-        const float bars = 1.f - N(RATE) * 0.99f;
+        const float bars = ScaleAt(kRateBars, p_[RATE], true);
         lfo_.SetFreq(!Has(SYNC) || p_[SYNC] ? 1.f / (bars * 4.f * ctx_->Beat()) : ExpMap(N(RATE), 0.05f, 10.f));
         man_.Set(N(MANUAL));
     }
@@ -224,8 +225,9 @@ class Wah : public Effect
     }
 };
 
-// 4 Crusher: sample-rate reduction (RATE) then a low-pass (FILTER, 331 Hz -
-// 15.4 kHz on a square law).
+// 4 Crusher: sample-rate reduction (RATE, 12 kHz down to 720 Hz as Roland
+// gives it for the TR-1000's Crusher) then a low-pass (FILTER, 331 Hz -
+// 15.4 kHz on the unit's own scale).
 class Crusher : public Effect
 {
     float   hold_[2] = {}, phase_ = 0.f;
@@ -235,13 +237,12 @@ class Crusher : public Effect
     void Changed(int) override
     {
         using namespace fxp::fx04;
-        const float n = N(FILTER);
-        lp_.Set(Biquad::LowPass, Sr(), 331.f + 15061.f * n * n, 0.7071f);
+        lp_.Set(Biquad::LowPass, Sr(), ScaleAt(kCrusherHz, p_[FILTER], true), 0.7071f);
     }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx04;
-        const float step = 1.f - N(RATE) * 0.985f; // fraction of 48 kHz
+        const float step = ExpMap(N(RATE), 12000.f, 720.f) / Sr();
         phase_ += step;
         if(phase_ >= 1.f)
         {
@@ -258,10 +259,12 @@ class Crusher : public Effect
 };
 
 // 20 Lo-fi: nine sampler characters (rate and bits), pre/post filters, TONE
-// -100..+100 as a tilt.
+// -100..+100 as a tilt. PRE FILT 1 is plain; 2-6 add a compressor ahead of
+// the converter and a darker input filter each step (Roland's description
+// of the same effect on its other units). POST FILT is OFF, LPF or HPF.
 class Lofi : public Effect
 {
-    float   hold_[2] = {}, phase_ = 0.f;
+    float   hold_[2] = {}, phase_ = 0.f, env_ = 0.f;
     Biquad2 pre_, post_, tilt_lo_, tilt_hi_;
 
   public:
@@ -269,7 +272,8 @@ class Lofi : public Effect
     {
         using namespace fxp::fx20;
         pre_.Set(Biquad::LowPass, Sr(), 18000.f / (1.f + p_[PRE_FILT] * 0.9f), 0.7071f);
-        post_.Set(Biquad::LowPass, Sr(), Has(CUTOFF) ? Pick(kMidHz, p_[CUTOFF]) : 16000.f, 0.7071f);
+        post_.Set(p_[POST_FILT] == 2 ? Biquad::HighPass : Biquad::LowPass, Sr(),
+                  Has(CUTOFF) ? Pick(kMidHz, p_[CUTOFF]) : 16000.f, 0.7071f);
         const float t = (N(TONE) - 0.5f) * 2.f;
         tilt_lo_.Set(Biquad::LowShelf, Sr(), 300.f, 0.7f, -t * 9.f);
         tilt_hi_.Set(Biquad::HighShelf, Sr(), 3000.f, 0.7f, t * 9.f);
@@ -282,7 +286,16 @@ class Lofi : public Effect
         static const float bits[9] = {12, 12, 10, 10, 9, 8, 8, 7, 6};
         const int          t       = p_[LOFI_TYPE] % 9;
         float              wl = l, wr = r;
-        pre_.Process(wl, wr);
+        if(p_[PRE_FILT] > 0)
+        {
+            pre_.Process(wl, wr);
+            // 3:1 above -24 dB, 4 dB of make-up: the squashed sampler input.
+            const float pk = std::fmax(std::fabs(wl), std::fabs(wr));
+            env_ += (pk - env_) * (pk > env_ ? 0.01f : 0.0002f);
+            const float over = env_ > 0.063f ? env_ / 0.063f : 1.f;
+            const float g    = std::pow(over, -0.667f) * 1.6f;
+            wl *= g, wr *= g;
+        }
         phase_ += rate[t] / Sr();
         if(phase_ >= 1.f)
         {
@@ -291,7 +304,8 @@ class Lofi : public Effect
             hold_[0] = std::round(wl * q) / q, hold_[1] = std::round(wr * q) / q;
         }
         wl = hold_[0], wr = hold_[1];
-        post_.Process(wl, wr);
+        if(!Has(POST_FILT) || p_[POST_FILT] != 0)
+            post_.Process(wl, wr);
         tilt_lo_.Process(wl, wr);
         tilt_hi_.Process(wl, wr);
         const float lv  = Has(LEVEL) ? Level(LEVEL) : 1.f;
@@ -300,8 +314,11 @@ class Lofi : public Effect
     }
 };
 
-// 40 SBF: a comb of notches (INTERVAL spacing, WIDTH depth), the SP-404's
-// "side band filter" sweep sound.
+// 40 SBF, the side band filter: resonant bands at a fundamental and its
+// overtones, which give unpitched sound a pitch. INTERVAL spaces the bands,
+// WIDTH narrows them. TYPE picks the range INTERVAL covers: SBF1-3 low, mid,
+// high with the original sound; SBF4-6 high, mid, low without it. GAIN is
+// -INF, -53 .. +10 dB (0 dB at 214).
 class Sbf : public Effect
 {
     Delay  d_[2]{Delay(0.05f), Delay(0.05f)};
@@ -313,21 +330,32 @@ class Sbf : public Effect
         Effect::Init(c);
         iv_.Init(c.sr, 30.f);
     }
-    void Changed(int) override { iv_.Set(N(fxp::fx40::INTERVAL)); }
+    void Changed(int i) override
+    {
+        iv_.Set(N(fxp::fx40::INTERVAL));
+        if(i < 0)
+            iv_.Reset(N(fxp::fx40::INTERVAL));
+    }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx40;
-        const float spacing = ExpMap(iv_.Next(), 60.f, 2000.f); // Hz between notches
-        const float dly     = Sr() / spacing;
-        const float w       = N(WIDTH) * 0.95f;
-        const float gain    = !Has(GAIN) ? 1.f : p_[GAIN] ? DbToGain(-52.3f + N(GAIN) * 62.3f) : 0.f;
-        float      *x[2]    = {&l, &r};
+        static const float kLo[3] = {30.f, 100.f, 300.f}, kHi[3] = {300.f, 1000.f, 3000.f};
+        const int   type  = p_[TYPE] < 0 ? 0 : p_[TYPE] > 5 ? 5 : p_[TYPE];
+        const int   range = type < 3 ? type : 5 - type;
+        const float f0    = ExpMap(iv_.Next(), kLo[range], kHi[range]);
+        const float dly   = Sr() / f0;
+        const float fb    = 0.6f + 0.385f * N(WIDTH);
+        const float gain  = !Has(GAIN) ? 1.f : p_[GAIN] > 0 ? DbToGain(ScaleAt(kLevelDb, p_[GAIN], false)) : 0.f;
+        float      *x[2]  = {&l, &r};
         for(int k = 0; k < 2; k++)
         {
-            const float in  = *x[k];
-            const float out = in - w * d_[k].Read(dly * (k ? 1.01f : 1.f));
-            d_[k].Write(in);
-            *x[k] = Mix(in, out * gain, N(BALANCE));
+            const float in = *x[k];
+            // A feedback comb: its peaks are the bands.
+            const float y  = Clamp(in + fb * d_[k].Read(dly), -4.f, 4.f);
+            d_[k].Write(y);
+            const float bands = (y - in) * (1.f - fb) * 2.f;
+            const float wet   = (type < 3 ? in * 0.5f + bands : bands) * gain;
+            *x[k] = Mix(in, wet, N(BALANCE));
         }
     }
 };

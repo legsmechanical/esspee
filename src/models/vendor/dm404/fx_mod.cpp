@@ -33,7 +33,9 @@ class Phaser : public Effect
     void Changed(int) override
     {
         using namespace fxp::fx05;
-        const int poles[] = {4, 8, 12, 16};
+        // TYPE: 4, 8 or 12 stages, or BI-PHASE (two). One engine per four
+        // stages; Process() divides by their number, since they are summed.
+        const int poles[] = {1, 2, 3, 2};
         for(int k = 0; k < 2; k++)
         {
             ph_[k].SetPoles(poles[p_[TYPE] & 3]);
@@ -48,7 +50,8 @@ class Phaser : public Effect
     {
         using namespace fxp::fx05;
         const float bal = Has(BALANCE) ? N(BALANCE) : 0.5f;
-        const float trim = 1.f / (1.f + 1.5f * N(RESONANCE));
+        const int   poles[] = {1, 2, 3, 2};
+        const float trim    = 1.f / ((1.f + 1.5f * N(RESONANCE)) * float(poles[p_[TYPE] & 3]));
         l = Mix(l, ph_[0].Process(l) * trim, bal), r = Mix(r, ph_[1].Process(r) * trim, bal);
     }
 };
@@ -189,7 +192,7 @@ class TremoloPan : public Effect
                              Oscillator::WAVE_SAW, Oscillator::WAVE_RAMP};
         // TRP (5) is a triangle clipped flat at its ends.
         lfo_.SetWaveform(w[p_[WAVE] == 5 ? 0 : p_[WAVE] % 5]);
-        const float bars = 1.f - N(RATE) * 0.99f;
+        const float bars = ScaleAt(kRateBars, p_[RATE], true);
         lfo_.SetFreq(!Has(SYNC) || p_[SYNC] ? 1.f / (bars * 4.f * ctx_->Beat()) // RATE shows in bars
                                             : ExpMap(N(RATE), 0.05f, 20.f));
         lo_.Set(Biquad::LowShelf, Sr(), 250.f, 0.7f, EqDb(EQ_LOW));
@@ -257,10 +260,12 @@ class RingMod : public Effect
     }
 };
 
-// 26 Slicer: the 32 level patterns measured from the hardware, 16 steps of
-// 8 points each (src/dsp/slicer_tables.inc). With SYNC on the SPEED note is
-// four steps long (1/4: the pattern takes a bar); off, SPEED follows the
-// measured curve. SHUFFLE delays the even steps, ATTACK softens the edges.
+// 26 Slicer: the 32 level patterns measured from the hardware
+// (src/dsp/slicer_tables.inc). Each measured row holds three turns of its
+// 16-step pattern, so point k of one turn is row[43 k mod 128]: 8 points a
+// step, with the unit's own edge slopes. SPEED is the time the pattern takes:
+// a note length with SYNC on (measured at 90 BPM), the measured curve off.
+// SHUFFLE delays the even steps; MODE SLASH closes before every step.
 class Slicer : public Effect
 {
     double pos_ = 0.0; // in steps
@@ -270,20 +275,19 @@ class Slicer : public Effect
     void Init(const Context &c) override
     {
         Effect::Init(c);
-        g_.Init(c.sr, 1.f);
+        g_.Init(c.sr, 0.3f);
         g_.Reset(1.f);
     }
-    void Changed(int) override { g_.Init(Sr(), 0.3f + N(fxp::fx26::ATTACK) * 20.f); }
     void Engage() override { pos_ = 0.0; }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx26;
-        // The measured free-running curve gives a rate of 19.73 for a
-        // pattern of 1.221 s.
-        const float step_s = !Has(SYNC) || p_[SYNC]
-                                 ? Note22(N(SPEED)) * ctx_->Beat() * 0.25f
-                                 : 19.7297297f * 1.221f / Curve(SLICER_SPEED_SYNC_OFF, N(SPEED)) / 16.f;
-        pos_ += 1.0 / (step_s * Sr());
+        // The measured free-running curve reads 19.73 where three turns of
+        // the pattern take 1.221 s.
+        const float pattern_s = !Has(SYNC) || p_[SYNC]
+                                    ? Note22(N(SPEED)) * ctx_->Beat()
+                                    : 19.7297297f * 1.221f / 3.f / Curve(SLICER_SPEED_SYNC_OFF, N(SPEED));
+        pos_ += 16.0 / (double(pattern_s) * Sr());
         if(pos_ >= 16.0)
             pos_ -= 16.0 * std::floor(pos_ / 16.0);
         // SHUFFLE delays the even-numbered steps (2, 4, ...) by up to half a step.
@@ -295,12 +299,11 @@ class Slicer : public Effect
         const float  frac  = float(late ? (into - split) / (2.0 - split) : into / split);
         const int    pat   = p_[PATTERN] & 31;
         const float  at    = (step + frac) * 8.f;
-        const int    bin   = int(at) & 127;
-        const float  a     = SLICER_ENVELOPES[pat][bin];
-        float        level = a + (SLICER_ENVELOPES[pat][(bin + 1) & 127] - a) * (at - std::floor(at));
+        const int    k     = int(at) & 127;
+        const float  a     = SLICER_ENVELOPES[pat][(43 * k) & 127];
+        float        level = a + (SLICER_ENVELOPES[pat][(43 * (k + 1)) & 127] - a) * (at - std::floor(at));
         level = Clamp((level - SLICER_ENVELOPE_MIN[pat]) / (SLICER_ENVELOPE_MAX[pat] - SLICER_ENVELOPE_MIN[pat]),
                       0.f, 1.f);
-        // MODE SLASH drops to the floor before the next step sounds.
         if(p_[MODE] && frac >= 0.85f)
             level = 0.f;
         const float depth = Curve(SLICER_DEPTH, N(DEPTH));

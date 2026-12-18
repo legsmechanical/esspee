@@ -56,7 +56,7 @@ class Reverb : public Effect
         static const float damp[4] = {9000.f, 7000.f, 6000.f, 5000.f};
         const int          t       = p_[TYPE] & 3;
         const float        fb      = base[t] + N(TIME) * (0.98f - base[t]);
-        rm_.Set(Sr(), fb, damp[t] * (0.6f + N(DENSITY) * 0.6f), Clamp(float(p_[PRE_DELAY]), 0.f, 100.f),
+        rm_.Set(Sr(), fb, damp[t] * (0.6f + N(DENSITY, 10.f) * 0.6f), Clamp(float(p_[PRE_DELAY]), 0.f, 100.f),
                 Pick(kLowCutHz, p_[LOW_CUT]), Has(HIGH_CUT) ? Pick(kHighDampHz, p_[HIGH_CUT]) : 16000.f);
     }
     void Process(float &l, float &r) override
@@ -102,7 +102,9 @@ class HaDou : public Effect
         // The same pitch movement the slower swim had.
         wl = d_[0].Read((12.f + 1.75f * m) * ms);
         wr = d_[1].Read((12.f - 1.75f * m) * ms);
-        const float lv = Level(LEVEL);
+        // A longer tail holds more energy: trim it so TIME 100 at LEVEL 100
+        // stays inside the output.
+        const float lv = Level(LEVEL) * (1.f - 0.6f * N(TIME) * N(TIME));
         l += wl * lv, r += wr * lv;
     }
 };
@@ -122,8 +124,8 @@ class SxReverb : public Effect
     void Changed(int) override
     {
         using namespace fxp::fx44;
-        const float size = 0.55f + 0.1f * (p_[TYPE] & 3);
-        rm_.Set(Sr(), size + N(TIME, 127.f) * (0.985f - size), 8000.f, N(PRE_DELAY) * 150.f, 40.f, 18000.f);
+        const float size = 0.55f + 0.07f * float(p_[TYPE] < 0 ? 0 : p_[TYPE] > 5 ? 5 : p_[TYPE]);
+        rm_.Set(Sr(), size + N(TIME, 127.f) * (0.985f - size), 8000.f, Clamp(float(p_[PRE_DELAY]), 0.f, 125.f), 40.f, 18000.f);
         const float t = (N(TONE) - 0.5f) * 2.f;
         tlo_.Set(Biquad::LowShelf, Sr(), 300.f, 0.7f, -t * 8.f);
         thi_.Set(Biquad::HighShelf, Sr(), 3000.f, 0.7f, t * 8.f);

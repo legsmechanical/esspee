@@ -183,7 +183,7 @@ class GtAmp : public Effect
     };
     const Voice &V() const
     {
-        const int t = p_[fxp::fx23::AMP_TYPE];
+        const int t = p_[fxp::fx23::AMP_TYPE_2]; // the six the unit shows
         return kVoices[t < 0 ? 0 : t > 5 ? 5 : t];
     }
 
@@ -192,9 +192,11 @@ class GtAmp : public Effect
     {
         using namespace fxp::fx23;
         const Voice &v = V();
-        bass_.Set(Biquad::LowShelf, Sr(), 120.f, 0.7f, (N(BASS) - 0.5f) * 20.f);
-        mid_.Set(Biquad::Peak, Sr(), v.mid_hz, 0.8f, (N(MIDDLE) - 0.5f) * 20.f + v.scoop);
-        treb_.Set(Biquad::HighShelf, Sr(), 2500.f, 0.7f, (N(TREBLE) - 0.5f) * 20.f);
+        // BASS, MIDDLE, TREBLE run 64-191 around 128: -100..+100, +-10 dB.
+        const auto tone = [this](int i) { return Has(i) ? Clamp(float(p_[i] - 128) / 63.f, -1.f, 1.f) * 10.f : 0.f; };
+        bass_.Set(Biquad::LowShelf, Sr(), 120.f, 0.7f, tone(BASS));
+        mid_.Set(Biquad::Peak, Sr(), v.mid_hz, 0.8f, tone(MIDDLE) + v.scoop);
+        treb_.Set(Biquad::HighShelf, Sr(), 2500.f, 0.7f, tone(TREBLE));
         bright_.Set(Biquad::Peak, Sr(), 4000.f, 1.f, v.bright + N(PRESENCE) * 8.f);
         cab_lo_.Set(Biquad::HighPass, Sr(), v.cab_lo, 0.7071f);
         cab_hi_.Set(Biquad::LowPass, Sr(), v.cab_hi, 0.9f);
@@ -203,7 +205,7 @@ class GtAmp : public Effect
     {
         using namespace fxp::fx23;
         const Voice &v = V();
-        const float  g = v.floor * std::pow(v.gain / v.floor, N(DRIVE));
+        const float  g = v.floor * std::pow(v.gain / v.floor, N(DRIVE, 180.f)); // DRIVE runs 0-180
         const float  b = v.bias, off = SoftClip(b);
         float        wl = SoftClip(l * g + b) - off, wr = SoftClip(r * g + b) - off;
         bass_.Process(wl, wr), mid_.Process(wl, wr), treb_.Process(wl, wr), bright_.Process(wl, wr);
@@ -234,12 +236,14 @@ class Comp : public Effect
         for(auto &c : c_)
         {
             c.SetThreshold(-N(SUSTAIN) * 40.f);
-            c.SetRatio(1.f + N(RATIO) * 19.f);
+            // MODE LIMIT: a limiter at the same threshold.
+            const bool limit = p_[two_ ? int(fxp::fx29::MODE) : int(fxp::fx28::MODE)] != 0;
+            c.SetRatio(limit ? 40.f : 1.f + N(RATIO) * 19.f);
             c.SetAttack(0.0001f + N(ATTACK) * 0.08f);
             c.SetRelease(0.15f);
             c.AutoMakeup(false);
             // Half the reduction at threshold, at most 6 dB.
-            const float thr = -N(SUSTAIN) * 40.f, ratio = 1.f + N(RATIO) * 19.f;
+            const float thr = -N(SUSTAIN) * 40.f, ratio = limit ? 40.f : 1.f + N(RATIO) * 19.f;
             c.SetMakeup(std::fmin(std::fabs(thr - thr / ratio) * 0.5f, 6.f));
         }
         if(two_)
@@ -359,7 +363,7 @@ class Cassette : public Effect
     {
         using namespace fxp::fx39;
         age_.Set(Biquad::LowPass, Sr(), 16000.f - N(AGE) * 12000.f, 0.7071f);
-        SetTilt(lo_, hi_, Sr(), N(TONE));
+        SetTilt(lo_, hi_, Sr(), N(TONE) * 0.5f); // TONE 0-100: duller below 100
     }
     void Process(float &l, float &r) override
     {

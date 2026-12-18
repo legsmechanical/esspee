@@ -28,14 +28,16 @@ Esspee v0.5 and later use these public source dependencies:
 Esspee modifies its vendored dm-404 models (`src/models/vendor/dm404`) so the
 parameters it exposes follow the SP-404MKII manual: value lists, scales,
 switches the upstream models ignored, and output levels. Its Ko-Da-Ma and
-Slicer models are replaced by Esspee's own hardware measurements (`src/dsp`). A parameter that
-was never written keeps the model's own value; a written 0 means 0. The
+Slicer models are replaced by Esspee's own hardware measurements (`src/dsp`). The
 model code uses direct includes for the components built here. The vendored
 DaisySP noise generator uses defined unsigned wraparound, the pitch shifter
 initializes per-instance modulation state, and the DaisySP-LGPL compressor
 initializes the fields its setters read. The
 module's control catalog uses the public upstream effect names and control
-metadata with Esspee start values and exposed control subsets. The linked
+metadata; which six parameters an effect shows, their ranges and their
+start values follow the SP-404MKII's parameter table. Auto Pitch, Harmony,
+Vocoder and SBF are Esspee's own models (`voice.h`, `fx_pitch.cpp`,
+`fx_filter.cpp`). The linked
 DaisySP-LGPL compressor and reverb ship as a replaceable
 `libesspee-daisy.so` next to the plugin. The release archive includes
 corresponding source, build scripts, and license texts. The package has no

@@ -147,7 +147,7 @@ class TapeEcho : public Effect
         float fl = fb * N(FEEDBACK) * 0.95f, fr = fl;
         bass_.Process(fl, fr);
         treb_.Process(fl, fr);
-        const float drive = 1.f + N(TAPE_DIST) * 4.f;
+        const float drive = 1.f + N(TAPE_DIST, 8.f) * 4.f;
         d_[0].Write(SoftClip((l + fl) * drive) / drive);
         d_[1].Write(SoftClip((r + fr) * drive) / drive);
         const float lv = Level(LEVEL);
@@ -284,7 +284,9 @@ class SxDelay : public Effect
         if(p_[MOD_SW])
             e_.time.Set(base_ * (1.f + mod_.Process() * N(MOD_DEPTH) * 0.002f));
         float wl, wr;
-        e_.Process(l, r, wl, wr, 1.f + (N(PHASE) - 0.5f) * 0.5f, p_[FBK_ROUTE] != 0);
+        e_.Process(l, r, wl, wr, 1.f, p_[FBK_ROUTE] != 0);
+        if(p_[PHASE]) // INVERSE: one side's echo upside down
+            wr = -wr;
         lo_.Process(wl, wr);
         hi_.Process(wl, wr);
         const float lv = Has(LEVEL) ? Level(LEVEL) : 1.f;
@@ -616,10 +618,11 @@ class BackSpin : public Effect
 class Scatter : public Effect
 {
     Delay  d_[2]{Delay(2.f), Delay(2.f)};
-    double pos_ = 0.0;
+    double pos_   = 0.0;
+    bool   first_ = true; // the first turn of the loop plays as it is
 
   public:
-    void Engage() override { pos_ = 0.0; }
+    void Engage() override { pos_ = 0.0, first_ = true; }
     void Process(float &l, float &r) override
     {
         using namespace fxp::fx30;
@@ -629,7 +632,9 @@ class Scatter : public Effect
         const double step = (p_[SPEED] ? 0.125 : 0.25) * ctx_->Beat() * Sr(); // a 16th (DOUBLE: 32nd)
         pos_ += 1.0;
         if(pos_ >= step * 16.0)
-            pos_ -= step * 16.0;
+            pos_ -= step * 16.0, first_ = false;
+        if(first_)
+            return;
         const int    s    = int(pos_ / step);
         const double in   = pos_ - s * step;
         const int    type = p_[TYPE] % 10, depth = p_[DEPTH] % 10;

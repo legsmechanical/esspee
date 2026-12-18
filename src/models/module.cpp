@@ -17,7 +17,7 @@ constexpr int kControls = 8;
 constexpr int kFadeFrames = 128;
 // Saved state names its control layout; state without one predates these
 // controls and keeps only its effect.
-constexpr int kLayout = 2;
+constexpr int kLayout = 3;
 constexpr const char *kControlKeys[kControls] = {
     "control_1", "control_2", "control_3", "control_4",
     "control_5", "control_6", "control_7", "control_8"

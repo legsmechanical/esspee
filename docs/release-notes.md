@@ -1,12 +1,44 @@
+# Esspee v0.8.0
+
+- Every effect has the six controls of the SP-404MKII's own panel, in its
+  order, with the unit's ranges, value lists and start values. The start
+  values of the parameters without a control are the unit's as well.
+  Isolator and Auto Pitch are the exceptions: they start neutral.
+- Auto Pitch is real pitch correction: it follows the sung note and pulls it
+  toward KEY by AT PITCH, PITCH and FORMANT move the voice and its character
+  separately, and ROBOT holds one note.
+- Harmony adds up to three voices: Root, P5, Oct, UpDn, UpDnP5, 3rd, 5thUp,
+  5thDn, 7thUp, 7thDn. In a KEY the thirds and sevenths fit the scale.
+  PITCH, FORMANT and AT PITCH work on it as on Auto Pitch.
+- Vocoder: NOTE is a step of SCALE, CHORD uses the list above, and FORMANT
+  and TONE are new.
+- Slicer: each pattern is 16 steps over one SPEED note, with the edges the
+  hardware gives them. ATTACK is no longer a control (the unit has none).
+- SBF is a bank of resonant bands at a note and its overtones rather than
+  notches, with TYPE SBF1-6 and GAIN in the unit's dB.
+- COMPRESSOR 2 has MODE (COMP, LIMIT). Gt Amp Sim's AMP TYPE is the unit's
+  own six, and DRIVE, BASS, MIDDLE and TREBLE use its ranges.
+- Isolator, Crusher FILTER, SBF GAIN and the synced RATE of Wah and
+  Tremolo/Pan follow the unit's scales. Crusher's rate runs 12 kHz to 720 Hz.
+- Lo-fi PRE FILT 2-6 add the input compressor; POST FILT can be off or a
+  high-pass. Equalizer's Q values, SX Reverb's pre-delay and TYPE, Chromatic
+  PS FINE and Tape Echo's distortion read their real ranges.
+- Scatter leaves the first turn of its loop untouched and starts ON, as the
+  unit does. Its patterns are still Esspee's own.
+- Phaser at 8 and 12 stages and Ha-Dou at TIME 100 no longer clip.
+- Ko-Da-Ma starts with SEND at 0, as the unit does: raise SEND to hear it.
+- Settings saved by earlier versions keep their effect; its controls start
+  from the new start values.
+
 # Esspee v0.7.0
 
 - Ko-Da-Ma is the delay measured from an SP-404MKII by the 0.4 research
   build again: its SEND and FEEDBACK curves, damping, and MODE PAN with the
   right repeat at half time. Its note lengths now follow the tempo.
 - Slicer plays the 32 level patterns measured from the hardware, with the
-  measured DEPTH and free SPEED curves. With SYNC on, the SPEED note is four
-  steps long (at 1/4 the pattern takes a bar), as measured; it was four times
-  slower. PATTERN starts at 1.
+  measured DEPTH and free SPEED curves. PATTERN starts at 1. (This build read
+  the measurement as one turn of each pattern where it holds three, so its
+  patterns and their length were wrong; v0.8.0 corrects it.)
 - Ha-Dou's tail swims at the measured 2 Hz.
 - Scatter is unchanged: the measurements of its step sources do not agree
   with each other well enough to build on.

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "fx.h"
+#include "display_tables.inc"
 
 namespace sp404fx {
 

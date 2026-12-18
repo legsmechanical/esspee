@@ -29,8 +29,22 @@ For Esspee v0.6.0, Anthropic's Claude compared the controls and models with
 the parameter lists in Roland's public SP-404MKII reference manual (MFX List),
 exposed the manual's parameters, extended the vendored dm-404 models where
 they ignored or mis-scaled one, and ran automated and on-device tests. No
-firmware, binary or decompiled code was used.
+firmware, binary or decompiled code was used for that release.
 
 For Esspee v0.7.0, Claude put the Ko-Da-Ma and Slicer measurements of the 0.4
 research build (`src/dsp`) back into the current models and made them follow
 the host tempo.
+
+
+For Esspee v0.8.0, Claude read the parameter table of the SP-404MKII system
+program (version 5.52, a copy the maintainer owns, unpacked with dm-404's
+public tools): each effect's parameter names, ranges, start values, panel
+assignments and value lists, and what the display reads at a few points of
+the non-linear scales. That is data about the controls. No effect code was
+read from it: the unit's effects run on a DSP chip whose program is not in
+readable form. How the effects behave comes from Roland's public manuals for
+the SP-404MKII and for other Roland products with the same effects, and from
+Esspee's own hardware measurements. Claude wrote the pitch tracker and
+formant-preserving shifter (`voice.h`) and the new Auto Pitch, Harmony,
+Vocoder and SBF models from those descriptions; they are original code and
+approximations. The Slicer's patterns were re-read from the 0.4 measurements.

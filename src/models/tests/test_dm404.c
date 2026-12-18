@@ -36,13 +36,21 @@ static void check_audio(const audio_fx_api_v2_t *api, void *instance, int index,
     uint32_t seed = 1;
     unsigned changed = 0;
     int peak = 0;
-    for (int block = 0; block < 2 * rate / BLOCK; ++block) {
-        if (block == rate / BLOCK && (index == 12 || index == 29 || index == 45 || index == 47))
+    /* Scatter leaves the first turn of its loop alone, so run past it. */
+    const int seconds = index == 29 ? 4 : 2;
+    for (int block = 0; block < seconds * rate / BLOCK; ++block) {
+        if (block == rate / BLOCK && (index == 12 || index == 45 || index == 47))
             api->set_param(instance, "control_3", "ON");
+        /* The Isolator starts flat. */
+        if (block == 0 && index == 2)
+            api->set_param(instance, "control_1", "0");
+        /* Ko-Da-Ma is silent until SEND is raised. */
+        if (block == 0 && index == 35)
+            api->set_param(instance, "control_3", "100");
         noise(dry, &seed);
         memcpy(audio, dry, sizeof(audio));
         api->process_block(instance, audio, BLOCK);
-        if (block >= rate / BLOCK) {
+        if (block >= (seconds - 1) * rate / BLOCK) {
             for (unsigned i = 0; i < BLOCK * 2; ++i) {
                 changed += abs(audio[i] - dry[i]) > 2;
                 if (abs(audio[i]) > peak)
@@ -89,11 +97,11 @@ static void check_rate(audio_fx_init_v2_fn init, int rate)
     const audio_fx_api_v2_t *api = init(&host);
     assert(api && api->api_version == AUDIO_FX_API_VERSION_2);
     void *instance = api->create_instance(NULL, NULL);
-    void *second = api->create_instance(NULL, "{\"effect\":\"Isolator\",\"layout\":2,\"control_1\":23}");
+    void *second = api->create_instance(NULL, "{\"effect\":\"Isolator\",\"layout\":3,\"control_1\":23}");
     // State saved before the current control layout keeps its effect only.
     void *older = api->create_instance(NULL, "{\"effect\":\"Isolator\",\"control_1\":123}");
     assert(older);
-    check_value(api, older, "control_1", "50");
+    check_value(api, older, "control_1", "51");
     api->destroy_instance(older);
     assert(instance && second);
     check_value(api, second, "effect_name", "Isolator");

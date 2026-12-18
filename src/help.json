@@ -3,15 +3,15 @@
   "sections": [
     {
       "heading": "Select an effect",
-      "body": "Turn the jog wheel to browse 48 effects and press it to open the selected effect's controls. Each shows the SP-404MKII manual's parameters on its scales, CTRL 1-3 first. SYNC is OFF or a note length: a note length follows the tempo, OFF hands the time to the TIME or RATE knob."
+      "body": "Turn the jog wheel to browse 48 effects and press it to open the selected effect's controls. Each shows the SP-404MKII's six panel controls in its order, on its scales and from its start values. SYNC is OFF or a note length: a note length follows the tempo, OFF hands the time to the TIME or RATE knob."
     },
     {
       "heading": "Live switches",
-      "body": "Let audio play before enabling DJFX Looper, DJFX Delay, or Back Spin so the model has audio to replay. Toggle the loop or spin switch off to re-arm it."
+      "body": "Let audio play before enabling DJFX Looper, DJFX Delay, or Back Spin so the model has audio to replay. Toggle the loop or spin switch off to re-arm it. Ko-Da-Ma is silent until SEND is raised. Scatter leaves the first turn of its loop alone."
     },
     {
       "heading": "Model and tempo",
-      "body": "Esspee runs the dm-404 software models, extended in Esspee to cover the manual's parameters. Tempo comes from Schwung when available and starts at 120 BPM. The models approximate the hardware effects."
+      "body": "Esspee runs the dm-404 software models, extended in Esspee to cover the unit's parameters; Auto Pitch, Harmony, Vocoder and SBF are Esspee's own. Tempo comes from Schwung when available and starts at 120 BPM. The models approximate the hardware effects."
     }
   ]
 }
